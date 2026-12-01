@@ -233,7 +233,7 @@ def listar():
             motivo = TIPOS_WINDOWS[(d.get('parttype') or '').lower()]
         elif any(p.startswith(BASE_JUNTOS) for p in pontos):
             motivo = 'É um disco junto'
-        if not motivo and d.get('uuid') in em_uso:
+        if d.get('uuid') in em_uso:
             motivo = 'Já está no disco junto «%s»' % em_uso[d['uuid']]
         verificar = False
         if not motivo:
