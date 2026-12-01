@@ -48,6 +48,11 @@ jobs:
           grep -q "uint32 0, {'uris': <\['file:///tmp/x.iso'\]>" /tmp/r.txt
           X
           dbus-run-session -- bash /tmp/p.sh
+      - name: Capturas (no registo, para rever)
+        if: always()
+        run: |
+          for f in capturas/*.png; do echo "CAPTURA $f"; base64 -w0 "$f"; echo; done
+          for f in erros-*.txt; do echo "== $f"; grep -v "^$" "$f" | head -20; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
