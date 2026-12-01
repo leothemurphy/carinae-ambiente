@@ -37,7 +37,7 @@ jobs:
       - name: Juntar discos — a janela abre sem erros
         run: |
           export QT_QPA_PLATFORM=offscreen CARINAEOS_JUNTAR=$PWD/dados/usr/lib/carinaeos/juntar
-          timeout 8 python3 dados/usr/local/share/carinaeos/juntar/juntar.py 2> juntar-erros.txt; r=$?
+          r=0; timeout 8 python3 dados/usr/local/share/carinaeos/juntar/juntar.py 2> juntar-erros.txt || r=$?
           cat juntar-erros.txt
           [ $r -eq 124 ] || { echo "FALHA: a janela não ficou aberta ($r)"; exit 1; }
           ! grep -E "Main.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" juntar-erros.txt
