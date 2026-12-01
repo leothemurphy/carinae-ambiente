@@ -1159,22 +1159,33 @@ Item {
                            text: fx.opacLanc >= 0 ? Math.round(fx.opacLanc * 100) + "%" : "do tema"
                            color: fx.corTexto2; font.pixelSize: Math.round(12 * fx.u) }
                 }
-                QQC2.Slider {
-                    id: opacSlider
+                Item {   // a régua da opacidade (de 20% a 100%)
+                    id: regua
                     width: parent.width
-                    from: 0.2; to: 1; stepSize: 0.05
-                    value: fx.opacLanc >= 0 ? fx.opacLanc : 0.94
-                    onMoved: fx.gravarCor("opacidade", Math.round(value * 100) / 100)
-                    background: Rectangle {
-                        x: opacSlider.leftPadding; y: opacSlider.topPadding + opacSlider.availableHeight / 2 - height / 2
-                        width: opacSlider.availableWidth; height: Math.round(4 * fx.u); radius: height / 2; color: fx.corLinha
-                        Rectangle { width: opacSlider.visualPosition * parent.width; height: parent.height; radius: height / 2; color: fx.realce }
+                    height: Math.round(24 * fx.u)
+                    readonly property real valor: fx.opacLanc >= 0 ? fx.opacLanc : 0.94
+                    readonly property real pos: (valor - 0.2) / 0.8
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width; height: Math.round(4 * fx.u); radius: height / 2; color: fx.corLinha
+                        Rectangle { width: regua.pos * parent.width; height: parent.height; radius: height / 2; color: fx.realce }
                     }
-                    handle: Rectangle {
-                        x: opacSlider.leftPadding + opacSlider.visualPosition * (opacSlider.availableWidth - width)
-                        y: opacSlider.topPadding + opacSlider.availableHeight / 2 - height / 2
-                        width: Math.round(18 * fx.u); height: width; radius: width / 2; color: "#ffffff"   // tema:fixo
+                    Rectangle {
+                        width: Math.round(18 * fx.u); height: width; radius: width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: regua.pos * (regua.width - width)
+                        color: "#ffffff"   // tema:fixo
                         border.width: 1; border.color: fx.corLinha
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        function mudar(mx) {
+                            const v = 0.2 + 0.8 * Math.max(0, Math.min(1, mx / width));
+                            fx.gravarCor("opacidade", Math.round(v * 20) / 20);
+                        }
+                        onPressed: (ev) => mudar(ev.x)
+                        onPositionChanged: (ev) => { if (pressed) mudar(ev.x); }
                     }
                 }
                 Item {
