@@ -11,12 +11,14 @@ import "file:///usr/local/share/carinaeos/comum/tema"
 
 ApplicationWindow {
     id: janela
-    width: 1220; height: 780
+    // na janela de Abrir/Salvar dos outros programas (modo "escolher") a janela é um pouco menor
+    readonly property string modoEscolher: arquivos.escolher.modo || ""
+    width: modoEscolher ? 1040 : 1220; height: modoEscolher ? 680 : 780
     minimumWidth: 720; minimumHeight: 460
     visible: true
     flags: Qt.Window | Qt.FramelessWindowHint
     color: "transparent"
-    title: arquivos.titulo
+    title: modoEscolher ? (arquivos.escolher.titulo || (modoEscolher === "abrir" ? "Abrir" : "Salvar")) : arquivos.titulo
 
     readonly property bool maximizada: visibility === Window.Maximized || visibility === Window.FullScreen
 
@@ -146,6 +148,10 @@ ApplicationWindow {
         if (painelDetalhes) arquivos.detalhes(i);
     }
     function abrirItem(i) { renomearIndice = -1; arquivos.abrir(i) }
+    function focarNomeEscolha() { campoNomeEscolha.focar() }
+    // na janela de Abrir/Salvar: Enter na lista abre o ficheiro escolhido; Esc (com a lista ativa) cancela
+    Shortcut { enabled: janela.modoEscolher !== "" && vistaPasta.activeFocus && !rapida.visible && janela.renomearIndice < 0
+               sequence: "Escape"; onActivated: arquivos.escolherCancelar() }
     function apagar(permanente) {
         if (!arquivos.selecao.length) return;
         // na Lixeira, eliminar é sempre de vez: pede confirmação
@@ -923,6 +929,81 @@ ApplicationWindow {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // ---- 4b. janela de Abrir/Salvar: nome, tipo de ficheiro, Cancelar e Abrir/Salvar ----------------
+            Rectangle {
+                id: barraEscolher
+                visible: janela.modoEscolher !== ""
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? 56 : 0
+                color: t.barra
+                property bool substituir: false     // "já existe": o botão passa a "Substituir"
+                property string erro: ""
+                readonly property bool salvar: janela.modoEscolher === "salvar"
+                readonly property var filtros: arquivos.escolher.filtros || []
+                function confirmar() {
+                    if (substituir) { arquivos.escolherSubstituir(campoNomeEscolha.text); return; }
+                    const r = arquivos.escolherConfirmar(campoNomeEscolha.text);
+                    if (r === "existe") { substituir = true; erro = janela.modoEscolher === "salvar-varios"
+                                          ? "Já existem ficheiros com estes nomes nesta pasta. Substituir?"
+                                          : "Já existe um ficheiro com este nome. Substituir?"; }
+                    else if (r === "entrou") erro = "";
+                    else erro = r;
+                }
+                Connections {
+                    target: arquivos
+                    function onEscolhaPedida(nome) { campoNomeEscolha.text = nome }
+                    function onCaminhoMudou() { barraEscolher.substituir = false; barraEscolher.erro = "" }
+                }
+                Component.onCompleted: if (salvar) { campoNomeEscolha.text = arquivos.escolher.nome || ""; Qt.callLater(janela.focarNomeEscolha) }
+                Rectangle { width: parent.width; height: 1; color: t.linha }
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
+                    spacing: 10
+                    Text { visible: barraEscolher.salvar; text: "Nome:"; color: t.texto2; font.pixelSize: 13 }
+                    CampoW {
+                        id: campoNomeEscolha
+                        visible: barraEscolher.salvar
+                        Layout.preferredWidth: 320; Layout.fillWidth: false
+                        onAceite: barraEscolher.confirmar()
+                        onTextChanged: { barraEscolher.substituir = false; barraEscolher.erro = "" }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: barraEscolher.erro
+                        color: barraEscolher.substituir ? t.texto : t.perigo
+                        font.pixelSize: 12; elide: Text.ElideRight
+                    }
+                    BotaoW {
+                        visible: barraEscolher.filtros.length > 1
+                        texto: (barraEscolher.filtros[arquivos.filtroEscolha] || ["Todos os ficheiros"])[0] + "  ▾"
+                        onClicado: menuFiltros.popup()
+                        MenuW {
+                            id: menuFiltros
+                            Instantiator {
+                                model: barraEscolher.filtros
+                                delegate: ItemMenuW {
+                                    required property var modelData
+                                    required property int index
+                                    text: modelData[0]
+                                    checkable: true
+                                    checked: index === arquivos.filtroEscolha
+                                    onTriggered: arquivos.definirFiltroEscolha(index)
+                                }
+                                onObjectAdded: (i, o) => menuFiltros.insertItem(i, o)
+                                onObjectRemoved: (i, o) => menuFiltros.removeItem(o)
+                            }
+                        }
+                    }
+                    BotaoW { texto: "Cancelar"; onClicado: arquivos.escolherCancelar() }
+                    BotaoW {
+                        destaque: true
+                        texto: barraEscolher.substituir ? "Substituir"
+                             : (arquivos.escolher.botao || (janela.modoEscolher === "abrir" ? (arquivos.escolher.pastas ? "Escolher" : "Abrir") : "Salvar"))
+                        onClicado: barraEscolher.confirmar()
                     }
                 }
             }

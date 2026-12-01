@@ -1,0 +1,57 @@
+name: Documentos (Abrir/Salvar e pasta viva)
+on:
+  push:
+    paths:
+      - dados/usr/local/share/carinaeos/arquivos/**
+      - dados/usr/local/libexec/carinaeos-portal
+      - ferramentas/testes/testar-documentos.py
+      - .github/workflows/documentos.yml
+  workflow_dispatch:
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pacotes
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick \
+            python3-pyside6.qtquickcontrols2 python3-pyside6.qtnetwork python3-pyside6.qtsvg \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window \
+            qml6-module-qtquick-templates qml6-module-qtqml-models qml6-module-qtqml-workerscript qml6-module-qtcore \
+            qml6-module-qtquick-effects qt6-svg-plugins fonts-inter python3-dbus python3-gi dbus libglib2.0-bin >/dev/null
+          cp -a dados/usr/local/share/carinaeos /usr/local/share/
+      - name: Documentos — guardar, abrir e pasta viva
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          r=0
+          for c in normal salvar abrir; do
+            echo "== $c"
+            python3 ferramentas/testes/testar-documentos.py /usr/local/share/carinaeos/arquivos/arquivos.py $c capturas 2> erros-$c.txt || r=1
+            if grep -E "Finder.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" erros-$c.txt; then echo "  FALHA erros no QML"; r=1; fi
+          done
+          exit $r
+      - name: Portal — Abrir/Salvar pelo D-Bus
+        run: |
+          cat > /tmp/falso.py <<'X'
+          import json, os
+          p = json.loads(os.environ['CARINAEOS_ESCOLHER'])
+          json.dump({'uris': ['file:///tmp/' + p['nome']], 'filtro': 0}, open(p['resposta'], 'w'))
+          X
+          cat > /tmp/p.sh <<'X'
+          CARINAEOS_PORTAL_DOCUMENTOS=/tmp/falso.py python3 dados/usr/local/libexec/carinaeos-portal & sleep 2
+          gdbus call --session --dest org.freedesktop.impl.portal.desktop.carinaeos --object-path /org/freedesktop/portal/desktop \
+            --method org.freedesktop.impl.portal.FileChooser.SaveFile /org/freedesktop/portal/desktop/request/1_1/t "app" "" "Salvar" \
+            "{'current_name': <'x.iso'>, 'filters': <[('ISO', [(uint32 0, '*.iso')])]>}" | tee /tmp/r.txt
+          grep -q "uint32 0, {'uris': <\['file:///tmp/x.iso'\]>" /tmp/r.txt
+          X
+          dbus-run-session -- bash /tmp/p.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: |
+            capturas
+            erros-*.txt

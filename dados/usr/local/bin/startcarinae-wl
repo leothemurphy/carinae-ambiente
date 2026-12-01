@@ -21,6 +21,7 @@ echo "== CarinaeOS Wayland: sessão a começar $(date)"
 # --- ambiente: tudo Wayland nativo (sem Xwayland) ----------------------------------------
 unset DISPLAY XAUTHORITY
 export XDG_CURRENT_DESKTOP=CarinaeOS
+export GTK_USE_PORTAL=1   # as apps GTK usam a janela de Abrir/Salvar do CarinaeOS (o Documentos)
 export XDG_SESSION_DESKTOP=carinaeos-wayland
 export DESKTOP_SESSION=carinaeos-wayland
 export XDG_SESSION_TYPE=wayland
