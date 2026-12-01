@@ -145,7 +145,8 @@ ApplicationWindow {
                             Text {
                                 color: modelData.pode ? c.texto2 : c.perigo; elide: Text.ElideRight; Layout.fillWidth: true
                                 text: modelData.pode
-                                      ? (modelData.nome + " · " + modelData.fs.toUpperCase() + " · " + (modelData.disco || "") + (modelData.externo ? " · disco externo (USB)" : ""))
+                                      ? (modelData.nome + " · " + modelData.fs.toUpperCase() + " · " + (modelData.disco || "") + (modelData.externo ? " · disco externo (USB)" : "")
+                                         + (modelData.verificar ? " · se tiver um sistema instalado, é recusada ao juntar" : ""))
                                       : (modelData.nome + " · " + modelData.motivo)
                             }
                         }
