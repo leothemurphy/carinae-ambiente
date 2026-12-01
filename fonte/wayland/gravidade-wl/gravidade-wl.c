@@ -869,6 +869,25 @@ static void minimizar(struct janela *j) {
 }
 
 /* ---- maximizar, ecrã inteiro, metades --------------------------------------------------------- */
+/* o monitor onde a janela ESTÁ: o que tem a maior parte dela (antes usava-se o canto de cima à esquerda,
+   e uma janela arrastada para o 2.º monitor com o canto ainda no 1.º ia maximizar no 1.º) */
+static bool caixa_monitor_janela(struct janela *j, struct wlr_box *caixa) {
+    struct servidor *s = j->s;
+    struct wlr_box g = geometria(j);
+    struct wlr_box jb = { j->x, j->y, g.width > 0 ? g.width : 1, g.height > 0 ? g.height : 1 };
+    long melhor = 0;
+    struct monitor *m;
+    wl_list_for_each(m, &s->monitores, link) {
+        struct wlr_box b, inter;
+        wlr_output_layout_get_box(s->layout, m->wlr_output, &b);
+        if (wlr_box_empty(&b) || !wlr_box_intersection(&inter, &jb, &b)) continue;
+        const long area = (long)inter.width * inter.height;
+        if (area > melhor) { melhor = area; *caixa = b; }
+    }
+    if (melhor > 0) return true;
+    return caixa_monitor(s, jb.x + jb.width / 2.0, jb.y + jb.height / 2.0, caixa);
+}
+
 static void guardar_posicao(struct janela *j) {
     struct wlr_box g = geometria(j);
     j->antes = (struct wlr_box){ j->x, j->y, g.width, g.height };
@@ -895,7 +914,7 @@ static void maximizar(struct janela *j, bool sim) {
     if (!j_pronta(j) || j->menu || j->shell) return;
     if (!sim) { if (estado_especial(j)) repor(j); return; }
     struct wlr_box m;
-    if (!caixa_monitor(j->s, j->x + 20, j->y + 20, &m)) return;
+    if (!caixa_monitor_janela(j, &m)) return;
     caixa_util(j->s, &m);       /* sem tapar a barra de cima nem a Dock */
     if (!estado_especial(j)) guardar_posicao(j);
     if (j->ecra_inteiro) por_na_camada(j, false);
@@ -914,7 +933,7 @@ static void ecra_inteiro(struct janela *j, bool sim) {
     if (!j_pronta(j) || j->menu || j->shell) return;
     if (!sim) { if (estado_especial(j)) repor(j); return; }
     struct wlr_box m;
-    if (!caixa_monitor(j->s, j->x + 20, j->y + 20, &m)) return;
+    if (!caixa_monitor_janela(j, &m)) return;
     if (!estado_especial(j)) guardar_posicao(j);
     j->ecra_inteiro = true;
     j->maximizada = false;
@@ -931,7 +950,7 @@ static void encaixar(struct janela *j, enum encaixe lado) {
     if (!j_pronta(j) || j->menu || j->shell) return;
     if (j->encaixe == lado) { repor(j); return; }
     struct wlr_box m;
-    if (!caixa_monitor(j->s, j->x + 20, j->y + 20, &m)) return;
+    if (!caixa_monitor_janela(j, &m)) return;
     caixa_util(j->s, &m);
     if (!estado_especial(j)) guardar_posicao(j);
     if (j->ecra_inteiro) por_na_camada(j, false);
@@ -2616,7 +2635,7 @@ static void reaplicar_reservas(struct servidor *s) {
             maximizar(j, true);
         } else if (j->encaixe == ENCAIXE_ZONA) {
             struct wlr_box u;
-            if (caixa_monitor(s, j->x + 20, j->y + 20, &u)) {
+            if (caixa_monitor_janela(j, &u)) {
                 caixa_util(s, &u);
                 por_em_zona(j, j->zona, &u);
             }
