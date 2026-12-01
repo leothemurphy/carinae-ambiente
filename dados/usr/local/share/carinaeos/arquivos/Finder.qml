@@ -1424,8 +1424,9 @@ ApplicationWindow {
         readonly property bool titulo: !!modelData.cabecalho
         readonly property bool atual: !titulo && !!modelData.caminho && modelData.caminho === arquivos.caminho
         readonly property string corEtq: modelData.etiqueta && modelData.icone ? "#" + modelData.icone.split(":")[1] : ""
+        readonly property bool comBarra: !titulo && modelData.uso !== undefined && modelData.uso >= 0
         width: ListView.view.width
-        height: titulo ? (index === 0 ? 26 : 34) : 28
+        height: titulo ? (index === 0 ? 26 : 34) : comBarra ? 38 : 28
 
         // título da secção: clicar esconde/mostra (a setinha aparece debaixo do rato)
         Item {
@@ -1484,10 +1485,25 @@ ApplicationWindow {
             anchors.left: parent.left; anchors.leftMargin: 46
             anchors.right: parent.right; anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: ln.comBarra ? -6 : 0
             text: ln.modelData.nome || ""
             color: ln.modelData.rede && !ln.modelData.ligado ? t.texto3 : t.texto
             font.pixelSize: 13
             elide: Text.ElideRight
+        }
+        // o espaço do disco (discos, pens, discos juntos e partilhas de rede): uma barrinha por baixo do nome
+        Rectangle {
+            visible: ln.comBarra
+            anchors.left: parent.left; anchors.leftMargin: 46
+            anchors.right: parent.right; anchors.rightMargin: 18
+            anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 9
+            height: 4; radius: 2
+            color: t.e ? Tema.rgba(1, 1, 1, 0.12) : Tema.rgba(0, 0, 0, 0.09)
+            Rectangle {
+                height: parent.height; radius: 2
+                width: Math.max(parent.height, parent.width * Math.min(1, ln.modelData.uso || 0))
+                color: (ln.modelData.uso || 0) > 0.9 ? "#e0566b" : t.acento
+            }
         }
         MouseArea {
             id: rln

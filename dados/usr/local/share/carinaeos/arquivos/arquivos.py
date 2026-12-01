@@ -189,6 +189,18 @@ def ler_juntos():
         return []
 
 
+def uso_de(ponto):
+    """(ocupado de 0 a 1, «X livres de Y») de um disco montado; (-1, '') se não se sabe."""
+    try:
+        st = os.statvfs(ponto)
+        total, livre = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+        if not total:
+            return -1, ''
+        return round(1 - livre / total, 2), '%s livres de %s' % (tamanho_legivel(livre), tamanho_legivel(total))
+    except OSError:
+        return -1, ''
+
+
 def parte_de_junto(ponto):
     """Uma partição que faz parte de um disco junto (aparece o disco junto, não ela sozinha)."""
     ponto = ponto or ''
@@ -785,8 +797,22 @@ class Arquivos(QObject):
             self._nav_cache = nova
             self.navMudou.emit()
 
+    def _medir_rede(self, ponto):
+        """O espaço de uma partilha de rede: medido em segundo plano (um servidor lento não prende a janela)."""
+        self._uso_rede_t[ponto] = time.time()
+
+        def medir():
+            self._uso_rede[ponto] = uso_de(ponto)
+            QMetaObject.invokeMethod(self, '_navDeFundo', Qt.QueuedConnection)
+        threading.Thread(target=medir, daemon=True).start()
+
+    @Slot()
+    def _navDeFundo(self):
+        self._pedir_nav()
+
     def __init__(self):
         super().__init__()
+        self._uso_rede, self._uso_rede_t = {}, {}
         self._nav_cache = []
         self._nav_relogio = QTimer(self)
         self._nav_relogio.setSingleShot(True)
@@ -2641,18 +2667,23 @@ class Arquivos(QObject):
         for d in self._unidades(rapido=True):
             # as partições de um disco junto não aparecem sozinhas: aparece o disco junto
             if d['montado'] and not parte_de_junto(d.get('ponto')):
-                nav.append(dict(nome=d['nome'], caminho=d['ponto'], icone=d['icone'], nivel=1, grupo='computador'))
+                nav.append(dict(nome=d['nome'], caminho=d['ponto'], icone=d['icone'], nivel=1, grupo='computador',
+                                uso=round(d.get('usado') or 0, 2), usoTexto=d.get('texto') or ''))
         # os discos juntos (Juntar discos: várias partições como um só disco)
         for j in ler_juntos():
             if j.get('ponto') and os.path.ismount(j['ponto']):
+                uso, txt = uso_de(j['ponto'])
                 nav.append(dict(nome=j.get('nome') or 'Disco junto', caminho=j['ponto'], icone='win:disco', nivel=1,
-                                grupo='computador'))
+                                grupo='computador', uso=uso, usoTexto=txt))
         nav.append(dict(nome='Rede', caminho='carinae:rede', icone='win:rede', nivel=0, grupo='rede'))
         for i, r in enumerate(self._redes):
             ponto = self._ponto_gvfs(r.get('url', ''))
             ligado = bool(ponto) and gvfs_ligado(ponto)
+            uso, txt = self._uso_rede.get(ponto, (-1, '')) if ligado else (-1, '')
+            if ligado and time.time() - self._uso_rede_t.get(ponto, 0) > 60:
+                self._medir_rede(ponto)
             nav.append(dict(nome=r.get('nome') or r['url'], caminho=ponto if ligado else '', icone='win:disco-rede',
-                            nivel=1, grupo='rede', rede=True, redeIndice=i, ligado=ligado))
+                            nivel=1, grupo='rede', rede=True, redeIndice=i, ligado=ligado, uso=uso, usoTexto=txt))
         return nav
 
     FIXADAS = os.path.join(HOME, '.config/carinaeos/arquivos-fixadas.json')
