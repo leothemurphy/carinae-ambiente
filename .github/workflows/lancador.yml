@@ -28,6 +28,6 @@ jobs:
           export QT_QPA_PLATFORM=offscreen
           cmp dados/usr/local/share/carinaeos/shell/dock/Faixa.qml dados/usr/local/share/carinaeos-wl/shell/dock/Faixa.qml
           r=0; timeout 60 python3 ferramentas/testes/foto-faixa.py dados/usr/local/share/carinaeos/shell/dock/Faixa.qml 2> erros.txt || r=$?
-          grep -E "Faixa.qml:[0-9]+" erros.txt | head -30 || true
+          grep -v "^$" erros.txt | head -30 || true
           ! grep -E "Faixa.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot|Binding loop)" erros.txt
           exit $r
