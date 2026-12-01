@@ -10,6 +10,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2 DBus)
+# a partir do Qt 6.10 os módulos privados pedem-se à parte (Fedora, Arch, openSUSE)
+find_package(Qt6 QUIET COMPONENTS GuiPrivate)
 if(NOT TARGET Qt6::GuiPrivate)
     message(FATAL_ERROR "faltam os cabeçalhos privados do Qt (pacote qt6-base-private-dev)")
 endif()

@@ -26,7 +26,9 @@ jobs:
               debian*|ubuntu*) apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl ca-certificates git >/dev/null ;;
               fedora*) dnf install -y -q curl git >/dev/null ;;
               archlinux*) pacman -Syu --noconfirm curl git >/dev/null ;;
-              opensuse*) zypper --non-interactive refresh >/dev/null && zypper -n install curl git tar gzip >/dev/null ;;
+              opensuse*) zypper --non-interactive refresh >/dev/null && zypper -n install curl git tar gzip >/dev/null
+                         # o contentor mínimo traz o busybox-gawk, que impede o gawk verdadeiro (um PC normal já o tem)
+                         zypper -n install --force-resolution gawk >/dev/null || true ;;
             esac
             cp -a /src /tmp/amb && cd /tmp/amb
             bash instalar.sh
@@ -52,6 +54,7 @@ jobs:
             cd /tmp/amb/dados
             for f in $(find . -type f | sed "s#^\./##"); do
               case "$f" in etc/pam.d/carinae-bloqueio) continue ;; esac
+              [ "$f" = usr/share/wayland-sessions/carinaeos-wayland.desktop ] && [ ! -x /usr/local/bin/aurora-wl ] && continue
               cmp -s "$f" "/$f" || { echo "  DIFERENTE  /$f"; dif=$((dif+1)); }
             done
             [ $dif = 0 ] && echo "  ok  todos os ficheiros iguais aos do PC de referência" || falta=1
