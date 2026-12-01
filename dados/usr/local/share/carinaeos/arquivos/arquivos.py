@@ -2623,8 +2623,19 @@ class Arquivos(QObject):
         nav.append(dict(nome='Este computador', caminho='carinae:computador', icone='win:computador', nivel=0,
                         grupo='computador'))
         for d in self._unidades(rapido=True):
-            if d['montado']:
+            # as partições de um disco junto não aparecem sozinhas: aparece o disco junto
+            if d['montado'] and not (d.get('ponto') or '').startswith('/mnt/carinaeos-discos/'):
                 nav.append(dict(nome=d['nome'], caminho=d['ponto'], icone=d['icone'], nivel=1, grupo='computador'))
+        # os discos juntos (Juntar discos: várias partições como um só disco)
+        try:
+            with open('/etc/carinaeos/juntos.json', encoding='utf-8') as f:
+                juntos = json.load(f)
+        except (OSError, ValueError):
+            juntos = []
+        for j in juntos if isinstance(juntos, list) else []:
+            if j.get('ponto') and os.path.ismount(j['ponto']):
+                nav.append(dict(nome=j.get('nome') or 'Disco junto', caminho=j['ponto'], icone='win:disco', nivel=1,
+                                grupo='computador'))
         nav.append(dict(nome='Rede', caminho='carinae:rede', icone='win:rede', nivel=0, grupo='rede'))
         for i, r in enumerate(self._redes):
             ponto = self._ponto_gvfs(r.get('url', ''))

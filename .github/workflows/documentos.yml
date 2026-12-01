@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - dados/usr/local/share/carinaeos/arquivos/**
+      - dados/usr/local/share/carinaeos/juntar/**
       - dados/usr/local/libexec/carinaeos-portal
       - ferramentas/testes/testar-documentos.py
       - .github/workflows/documentos.yml
@@ -33,6 +34,14 @@ jobs:
             if grep -E "Finder.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" erros-$c.txt; then echo "  FALHA erros no QML"; r=1; fi
           done
           exit $r
+      - name: Juntar discos — a janela abre sem erros
+        run: |
+          export QT_QPA_PLATFORM=offscreen CARINAEOS_JUNTAR=$PWD/dados/usr/lib/carinaeos/juntar
+          timeout 8 python3 dados/usr/local/share/carinaeos/juntar/juntar.py 2> juntar-erros.txt; r=$?
+          cat juntar-erros.txt
+          [ $r -eq 124 ] || { echo "FALHA: a janela não ficou aberta ($r)"; exit 1; }
+          ! grep -E "Main.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" juntar-erros.txt
+
       - name: Portal — Abrir/Salvar pelo D-Bus
         run: |
           cat > /tmp/falso.py <<'X'
