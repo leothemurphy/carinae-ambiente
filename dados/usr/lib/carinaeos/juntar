@@ -72,6 +72,17 @@ def particoes():
     saida = []
 
     def andar(d, disco):
+        if not d.get('fstype') and d.get('type') in ('part', 'loop'):
+            # o lsblk pode ainda não saber (disco acabado de ligar): pergunta-se ao próprio disco
+            r = correr(['blkid', '-o', 'export', d['name']])
+            for ln in r.stdout.splitlines():
+                k, _, v = ln.partition('=')
+                if k == 'TYPE':
+                    d['fstype'] = v
+                elif k == 'UUID':
+                    d['uuid'] = v
+                elif k == 'LABEL':
+                    d['label'] = v
         if d.get('type') == 'disk' or (TESTE and d.get('type') == 'loop'):
             disco = d
         if d.get('type') in ('part',) or (TESTE and d.get('type') == 'loop' and d.get('fstype')):
