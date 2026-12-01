@@ -45,6 +45,10 @@ ok "o registo dos discos juntos é legível por todos" '[ "$(stat -c %a $T/junto
 ok "guardou uma cópia do fstab" 'ls $T/fstab.antes-juntar-* >/dev/null'
 ok "o fstab antigo ficou como estava" 'head -1 $T/fstab | grep -q "UUID=raiz"'
 echo "ola" > $T/juntos/Arquivo/novo.txt; mkdir -p $T/juntos/Arquivo/Fotos; echo x > $T/juntos/Arquivo/Fotos/f.jpg
+ok "há uma pasta com o nome de cada partição" '[ -d $T/juntos/Arquivo/DADOS ] && [ -d $T/juntos/Arquivo/PEN ]'
+echo "da pen" > $T/juntos/Arquivo/PEN/p.txt; echo "dos dados" > $T/juntos/Arquivo/DADOS/d.txt
+ok "o que se guarda na pasta PEN fica mesmo na pen" '[ -f $T/discos/$(blkid -s UUID -o value $B)/CarinaeOS-Juntos/PEN/p.txt ]'
+ok "o que se guarda na pasta DADOS fica mesmo no disco A" '[ -f $T/discos/$(blkid -s UUID -o value $A)/CarinaeOS-Juntos/DADOS/d.txt ]'
 ok "escreve-se no disco junto" '[ -f $T/juntos/Arquivo/novo.txt ] && [ -f $T/juntos/Arquivo/Fotos/f.jpg ]'
 ok "o ficheiro novo ficou inteiro num dos discos" 'ls $T/discos/*/CarinaeOS-Juntos/novo.txt >/dev/null 2>&1'
 ok "os ficheiros antigos do disco A estão lá, intactos" 'grep -q "meu ficheiro" $T/discos/*/antigo.txt'

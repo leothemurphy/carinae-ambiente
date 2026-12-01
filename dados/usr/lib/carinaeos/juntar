@@ -159,6 +159,9 @@ def _o_que_ha(raiz):
     return ''
 
 
+LIVRES = {}
+
+
 def inspecionar(dev):
     """Espreita dentro da partição (montada só para ler, se for preciso). Devolve o motivo ou '';
     None se não deu para ver (sem administrador e não montada): vê-se outra vez ao juntar, como root."""
@@ -173,6 +176,11 @@ def inspecionar(dev):
         if correr(['mount', '-o', 'ro,nosuid,nodev,noexec', dev, tmp]).returncode != 0:
             return 'Não deu para abrir e ver o que tem'
         try:
+            try:
+                st = os.statvfs(tmp)
+                LIVRES[dev] = st.f_bavail * st.f_frsize
+            except OSError:
+                pass
             return _o_que_ha(tmp)
         finally:
             correr(['umount', tmp])
@@ -236,7 +244,7 @@ def listar():
         saida.append(dict(
             dispositivo=dev, nome=os.path.basename(dev), etiqueta=d.get('label') or '', fs=fs,
             uuid=d.get('uuid') or '', bytes=int(d.get('size') or 0),
-            livre=int(d.get('fsavail') or 0) if d.get('fsavail') else -1,
+            livre=int(d.get('fsavail') or 0) if d.get('fsavail') else LIVRES.get(dev, -1),
             disco=(disco or {}).get('model') or os.path.basename((disco or {}).get('name') or ''),
             externo=externo, montada=pontos[0] if pontos else '', pode=not motivo, motivo=motivo,
             verificar=verificar))
@@ -251,6 +259,14 @@ def opcoes_fs(fs, uid, gid):
     if fs == 'vfat':
         return 'vfat', 'uid=%d,gid=%d,umask=022,nofail,x-systemd.device-timeout=10s' % (uid, gid)
     return fs, 'defaults,nofail,x-systemd.device-timeout=10s'
+
+
+def nome_da_pasta(p, ja):
+    base = nome_seguro(p.get('etiqueta') or '') or 'Disco %s' % p['nome']
+    n, i = base, 2
+    while n.lower() in (x.lower() for x in ja):
+        n, i = '%s (%s)' % (base, p['nome'] if i == 2 else i), i + 1
+    return n
 
 
 def nome_seguro(nome):
@@ -369,18 +385,23 @@ def _juntar(nome, escolhidas, linhas, novas, ramos, info, dono, grupo, feito):
                 raise SystemExit('@erro Não consegui montar %s: %s' % (p['nome'], msg))
         pasta = os.path.join(ponto, PASTA)
         os.makedirs(pasta, exist_ok=True)
-        try:
-            os.chown(pasta, dono, grupo)
-        except OSError:
-            pass
+        # dentro do disco junto, cada partição tem a sua pasta com o nome verdadeiro (ex.: «ARQUIVOS»):
+        # o que se guarda lá dentro fica sempre nessa partição. Na raiz, o MergerFS escolhe a mais livre.
+        sub = nome_da_pasta(p, [i['pasta'] for i in info])
+        os.makedirs(os.path.join(pasta, sub), exist_ok=True)
+        for x in (pasta, os.path.join(pasta, sub)):
+            try:
+                os.chown(x, dono, grupo)
+            except OSError:
+                pass
         ramos.append(pasta)
         info.append(dict(uuid=p['uuid'], dispositivo=p['dispositivo'], ponto=ponto, nossa=nossa,
-                         etiqueta=p['etiqueta'], fs=p['fs']))
+                         etiqueta=p['etiqueta'], fs=p['fs'], pasta=sub, bytes=p['bytes']))
 
     alvo = os.path.join(BASE_JUNTOS, nome)
     os.makedirs(alvo, exist_ok=True)
     feito['alvo'] = alvo
-    ops = ('defaults,allow_other,cache.files=off,category.create=mfs,moveonenospc=true,'
+    ops = ('defaults,allow_other,cache.files=off,category.create=epmfs,moveonenospc=true,'
            'minfreespace=%s,fsname=carinaeos-juntos,nofail') % os.environ.get('CARINAEOS_JUNTAR_RESERVA', '1G')
     novas.append('%s %s fuse.mergerfs %s 0 0  %s: %s' % (':'.join(r.replace(' ', '\\040') for r in ramos),
                                                        alvo.replace(' ', '\\040'), ops, MARCA, nome))

@@ -1,4 +1,5 @@
-// CarinaeOS - Juntar discos (a janela). Nada é formatado: em cada partição cria-se só a pasta CarinaeOS-Juntos.
+// CarinaeOS - Juntar discos (a janela). Nada é formatado: em cada partição cria-se só a pasta CarinaeOS-Juntos,
+// e lá dentro uma pasta com o nome verdadeiro da partição (o que se guarda nela fica nessa partição).
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -6,23 +7,26 @@ import QtQuick.Window
 
 ApplicationWindow {
     id: janela
-    width: 820; height: 640
-    minimumWidth: 640; minimumHeight: 480
+    width: 900; height: 700
+    minimumWidth: 680; minimumHeight: 520
     visible: true
     title: "Juntar discos"
     color: c.fundo
 
     QtObject {
         id: c
-        readonly property color fundo: "#f6f6f8"
+        readonly property color fundo: "#f4f2f9"
         readonly property color cartao: "#ffffff"
-        readonly property color linha: "#e3e3e8"
-        readonly property color texto: "#1d1d1f"
-        readonly property color texto2: "#6e6e73"
+        readonly property color linha: "#e6e2f0"
+        readonly property color texto: "#1d1b26"
+        readonly property color texto2: "#6d6880"
         readonly property color roxo: "#7c4dff"
-        readonly property color roxoClaro: "#efe9ff"
+        readonly property color roxo2: "#b06bff"
+        readonly property color roxoEscuro: "#5a2fd8"
+        readonly property color roxoClaro: "#f0eaff"
         readonly property color perigo: "#d70015"
         readonly property color aviso: "#b25000"
+        readonly property color avisoFundo: "#fff5e8"
     }
     font.family: "Inter"
     font.pixelSize: 14
@@ -34,14 +38,21 @@ ApplicationWindow {
         if (i >= 0) l.splice(i, 1); else l.push(n);
         escolhidas = l;
     }
+    function legivel(n) {
+        const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; n = n || 0;
+        while (n >= 1024 && i < u.length - 1) { n /= 1024; i++ }
+        return (i < 2 ? n.toFixed(0) : n.toFixed(1)) + " " + u[i];
+    }
     readonly property var partesEscolhidas: juntar.partes.filter(p => escolhidas.indexOf(p.nome) >= 0)
     readonly property bool temExternos: partesEscolhidas.some(p => p.externo)
+    readonly property real totalEscolhido: partesEscolhidas.reduce((a, p) => a + p.bytes, 0)
 
     Connections {
         target: juntar
         function onFeito(o) { janela.ecra = "lista"; janela.escolhidas = []; campoNome.text = "" }
     }
 
+    // ---- peças -------------------------------------------------------------------------------------------
     component Botao: Rectangle {
         id: b
         property string texto
@@ -49,129 +60,278 @@ ApplicationWindow {
         property bool perigo: false
         property bool ativo: true
         signal clicado()
-        implicitWidth: Math.max(110, tb.implicitWidth + 32); implicitHeight: 36
-        radius: 8
+        implicitWidth: Math.max(110, tb.implicitWidth + 36); implicitHeight: 40
+        radius: 10
         opacity: ativo ? 1 : 0.45
-        color: destaque ? (perigo ? c.perigo : c.roxo) : (rb.containsMouse ? "#ececf0" : c.cartao)
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: !b.destaque ? (rb.containsMouse ? "#f1eef8" : c.cartao) : b.perigo ? c.perigo : (rb.containsMouse ? c.roxoEscuro : c.roxo) }
+            GradientStop { position: 1; color: !b.destaque ? (rb.containsMouse ? "#f1eef8" : c.cartao) : b.perigo ? "#f0384a" : (rb.containsMouse ? c.roxo : c.roxo2) }
+        }
         border.width: destaque ? 0 : 1; border.color: c.linha
-        Text { id: tb; anchors.centerIn: parent; text: b.texto; color: b.destaque ? "white" : c.texto; font.pixelSize: 14; font.weight: Font.Medium }
+        Text { id: tb; anchors.centerIn: parent; text: b.texto; color: b.destaque ? "white" : c.texto; font.pixelSize: 14; font.weight: Font.DemiBold }
         MouseArea { id: rb; anchors.fill: parent; hoverEnabled: true; enabled: b.ativo && !juntar.ocupado; cursorShape: Qt.PointingHandCursor; onClicked: b.clicado() }
     }
 
+    // um disco desenhado (dois pratos e a luz); "junto" mostra três discos empilhados
+    component IconeDisco: Rectangle {
+        id: ic
+        property bool junto: false
+        property bool externo: false
+        property bool claro: false            // em cima do roxo (branco)
+        width: 46; height: 46; radius: 12
+        color: claro ? Qt.rgba(1, 1, 1, 0.18) : c.roxoClaro
+        Repeater {
+            model: ic.junto ? 3 : 1
+            Rectangle {
+                required property int index
+                width: 26; height: ic.junto ? 8 : 18; radius: 3
+                x: (ic.width - width) / 2
+                y: ic.junto ? 10 + index * 9.5 : (ic.height - height) / 2
+                color: ic.claro ? "white" : c.roxo
+                Rectangle { width: 4; height: 4; radius: 2; anchors.right: parent.right; anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter; color: ic.claro ? c.roxo : "#7dffb2" }
+                Rectangle { visible: !ic.junto; width: 12; height: 2; radius: 1; x: 4; anchors.verticalCenter: parent.verticalCenter
+                            color: ic.claro ? c.roxo : Qt.rgba(1, 1, 1, 0.6) }
+            }
+        }
+        Rectangle {
+            visible: ic.externo
+            anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: -4
+            width: tu.implicitWidth + 8; height: 15; radius: 7; color: c.aviso
+            Text { id: tu; anchors.centerIn: parent; text: "USB"; color: "white"; font.pixelSize: 9; font.weight: Font.Bold }
+        }
+    }
+
+    // barra de ocupação
+    component Barra: Rectangle {
+        id: br
+        property real valor: 0           // 0..1 (ou -1: não se sabe)
+        implicitHeight: 6; radius: 3; color: "#ebe7f3"
+        visible: valor >= 0
+        Rectangle {
+            height: parent.height; radius: 3
+            width: Math.max(br.height, br.width * Math.min(1, br.valor))
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: c.roxo }
+                GradientStop { position: 1; color: br.valor > 0.9 ? "#ff6a7a" : c.roxo2 }
+            }
+        }
+    }
+
+    // ---- a janela ------------------------------------------------------------------------------------------
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 26
+        anchors.margins: 22
         spacing: 14
 
-        ColumnLayout {
-            spacing: 2
-            Text { text: janela.ecra === "lista" ? "Juntar discos" : "Juntar discos novos"; font.pixelSize: 22; font.weight: Font.DemiBold; color: c.texto }
-            Text {
-                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.texto2
-                text: janela.ecra === "lista"
-                      ? "Várias partições aparecem como um só disco no Documentos. Nada é formatado e cada ficheiro fica inteiro numa das partições: se um disco avariar, os outros continuam legíveis."
-                      : "Escolha as partições. Em cada uma é criada só a pasta «CarinaeOS-Juntos» — o que já lá está não é tocado. Só aparecem as que se podem juntar: as que têm sistemas (CarinaeOS, Windows, Linux, macOS) ficam de fora."
+        // cabeçalho em roxo, com o ícone dos discos juntos
+        Rectangle {
+            Layout.fillWidth: true; implicitHeight: cab.implicitHeight + 36
+            radius: 16
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: c.roxoEscuro }
+                GradientStop { position: 0.55; color: c.roxo }
+                GradientStop { position: 1; color: c.roxo2 }
+            }
+            // círculos de luz, só para enfeitar
+            Rectangle { width: 180; height: 180; radius: 90; x: parent.width - 120; y: -70; color: Qt.rgba(1, 1, 1, 0.08) }
+            Rectangle { width: 110; height: 110; radius: 55; x: parent.width - 240; y: 40; color: Qt.rgba(1, 1, 1, 0.06) }
+            RowLayout {
+                id: cab
+                anchors.fill: parent; anchors.margins: 18; spacing: 16
+                IconeDisco { junto: true; claro: true; width: 56; height: 56; radius: 14 }
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 4
+                    Text { text: janela.ecra === "lista" ? "Juntar discos" : "Escolher as partições"
+                           font.pixelSize: 24; font.weight: Font.Bold; color: "white" }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Qt.rgba(1, 1, 1, 0.88)
+                        text: janela.ecra === "lista"
+                              ? "Várias partições aparecem como um só disco no Documentos. Nada é formatado, e cada partição tem lá dentro a sua pasta, com o nome dela."
+                              : "Só aparecem as partições que se podem juntar — as que têm sistemas (CarinaeOS, Windows, Linux, macOS) ficam de fora. O que já lá está não é tocado."
+                    }
+                }
             }
         }
 
+        // erro (fica à vista até ao próximo passo)
         Rectangle {
             visible: juntar.erro !== ""
-            Layout.fillWidth: true; implicitHeight: txErro.implicitHeight + 20
-            radius: 8; color: "#fff0f0"; border.width: 1; border.color: "#ffc9c9"
-            Text { id: txErro; anchors.fill: parent; anchors.margins: 10; text: juntar.erro; color: c.perigo; wrapMode: Text.WordWrap }
+            Layout.fillWidth: true; implicitHeight: txErro.implicitHeight + 24
+            radius: 12; color: "#fff0f1"; border.width: 1; border.color: "#ffcdd2"
+            RowLayout {
+                anchors.fill: parent; anchors.margins: 12; spacing: 10
+                Rectangle { width: 22; height: 22; radius: 11; color: c.perigo
+                            Text { anchors.centerIn: parent; text: "!"; color: "white"; font.weight: Font.Bold } }
+                Text { id: txErro; Layout.fillWidth: true; text: juntar.erro; color: c.perigo; wrapMode: Text.WordWrap }
+            }
         }
-        Text { visible: juntar.ocupado; text: juntar.passo || "A trabalhar…"; color: c.roxo }
 
         // ---- os discos juntos que já existem ---------------------------------------------------------
         ListView {
             visible: janela.ecra === "lista"
             Layout.fillWidth: true; Layout.fillHeight: true
-            clip: true; spacing: 10
+            clip: true; spacing: 12
             model: juntar.juntos
             delegate: Rectangle {
                 required property var modelData
-                width: ListView.view.width; height: 96
-                radius: 10; color: c.cartao; border.width: 1; border.color: c.linha
+                width: ListView.view.width; implicitHeight: conteudo.implicitHeight + 32
+                radius: 14; color: c.cartao; border.width: 1; border.color: c.linha
                 RowLayout {
-                    anchors.fill: parent; anchors.margins: 14; spacing: 12
+                    id: conteudo
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 16
+                    spacing: 16
+                    IconeDisco { junto: true; Layout.alignment: Qt.AlignTop }
                     ColumnLayout {
-                        Layout.fillWidth: true; spacing: 3
-                        Text { text: modelData.nome; font.pixelSize: 17; font.weight: Font.DemiBold; color: c.texto }
-                        Text { text: modelData.montado ? (modelData.tamanho + " no total · " + modelData.livreTexto + " livres") : "Não está montado"; color: c.texto2 }
-                        Text { text: "Partições: " + modelData.lista; color: c.texto2; elide: Text.ElideRight; Layout.fillWidth: true }
-                        Text { visible: (modelData.faltam || []).length > 0; color: c.aviso
-                               text: "Falta ligar: " + (modelData.faltam || []).join(", ") + " (os ficheiros desses discos não aparecem)" }
+                        Layout.fillWidth: true; spacing: 7
+                        RowLayout {
+                            spacing: 10
+                            Text { text: modelData.nome; font.pixelSize: 18; font.weight: Font.Bold; color: c.texto }
+                            Rectangle {
+                                implicitWidth: te.implicitWidth + 16; implicitHeight: 22; radius: 11
+                                color: modelData.montado ? "#e7f8ee" : c.avisoFundo
+                                Text { id: te; anchors.centerIn: parent; font.pixelSize: 12; font.weight: Font.DemiBold
+                                       text: modelData.montado ? "Ligado" : "Não está montado"; color: modelData.montado ? "#13804a" : c.aviso }
+                            }
+                        }
+                        Barra { Layout.fillWidth: true; valor: modelData.uso }
+                        Text { visible: modelData.montado; color: c.texto2
+                               text: modelData.livreTexto + " livres de " + modelData.tamanho }
+                        Flow {
+                            Layout.fillWidth: true; spacing: 6
+                            Repeater {
+                                model: modelData.pastas || []
+                                Rectangle {
+                                    required property string modelData
+                                    implicitWidth: tp.implicitWidth + 34; implicitHeight: 26; radius: 13; color: c.roxoClaro
+                                    Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 13; height: 10; radius: 2; color: c.roxo
+                                                Rectangle { width: 6; height: 3; radius: 1; y: -2; color: c.roxo } }
+                                    Text { id: tp; x: 28; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: c.roxoEscuro; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                }
+                            }
+                        }
+                        Text { visible: (modelData.faltam || []).length > 0; color: c.aviso; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                               text: "Falta ligar: " + (modelData.faltam || []).join(", ") + " — os ficheiros desses discos não aparecem até voltarem." }
                     }
-                    Botao { texto: "Abrir"; ativo: modelData.montado; onClicado: juntar.abrir(modelData.ponto) }
-                    Botao { texto: "Desfazer…"; onClicado: { confirmarDesfazer.nome = modelData.nome; confirmarDesfazer.open() } }
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignTop; spacing: 8
+                        Botao { texto: "Abrir"; destaque: true; ativo: modelData.montado; Layout.fillWidth: true; onClicado: juntar.abrir(modelData.ponto) }
+                        Botao { texto: "Desfazer…"; Layout.fillWidth: true; onClicado: { confirmarDesfazer.nome = modelData.nome; confirmarDesfazer.open() } }
+                    }
                 }
             }
-            Text {
-                anchors.centerIn: parent; width: parent.width - 60
-                visible: juntar.juntos.length === 0
-                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: c.texto2
-                text: "Ainda não há discos juntos.\nCarregue em «Juntar discos novos» para escolher as partições."
+            ColumnLayout {
+                anchors.centerIn: parent; width: Math.min(parent.width - 60, 440)
+                visible: juntar.juntos.length === 0 && !juntar.ocupado
+                spacing: 12
+                IconeDisco { junto: true; Layout.alignment: Qt.AlignHCenter; width: 72; height: 72; radius: 20 }
+                Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: "Ainda não há discos juntos"
+                       font.pixelSize: 17; font.weight: Font.DemiBold; color: c.texto }
+                Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: c.texto2
+                       text: "Carregue em «Juntar discos novos» para escolher as partições." }
             }
         }
 
         // ---- escolher as partições --------------------------------------------------------------------
-        ColumnLayout {
+        ListView {
+            id: listaPartes
             visible: janela.ecra === "novo"
             Layout.fillWidth: true; Layout.fillHeight: true
-            spacing: 10
-            ListView {
-                Layout.fillWidth: true; Layout.fillHeight: true
-                clip: true; spacing: 6
-                model: juntar.partes
-                delegate: Rectangle {
-                    required property var modelData
-                    readonly property bool marcada: janela.escolhidas.indexOf(modelData.nome) >= 0
-                    width: ListView.view.width; height: 58
-                    radius: 8
-                    opacity: modelData.pode ? 1 : 0.55
-                    color: marcada ? c.roxoClaro : c.cartao
-                    border.width: marcada ? 2 : 1; border.color: marcada ? c.roxo : c.linha
-                    RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 12
-                        Rectangle {
-                            width: 20; height: 20; radius: 5; visible: modelData.pode
-                            color: parent.parent.marcada ? c.roxo : "transparent"; border.width: parent.parent.marcada ? 0 : 2; border.color: c.texto2
-                            Text { anchors.centerIn: parent; text: "✓"; color: "white"; visible: parent.parent.parent.marcada }
+            clip: true; spacing: 8
+            model: juntar.partes
+            section.property: "disco"
+            section.delegate: Item {
+                required property string section
+                width: ListView.view.width; height: 34
+                Text { anchors.left: parent.left; anchors.leftMargin: 4; anchors.bottom: parent.bottom; anchors.bottomMargin: 6
+                       text: (section || "Disco").toUpperCase(); font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1.2; color: c.texto2 }
+            }
+            delegate: Rectangle {
+                id: cartao
+                required property var modelData
+                readonly property bool marcada: janela.escolhidas.indexOf(modelData.nome) >= 0
+                width: ListView.view.width; height: 78
+                radius: 14
+                color: marcada ? c.roxoClaro : (rato.containsMouse ? "#fbfaff" : c.cartao)
+                border.width: marcada ? 2 : 1; border.color: marcada ? c.roxo : (rato.containsMouse ? "#d5cdf0" : c.linha)
+                Behavior on color { ColorAnimation { duration: 120 } }
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 16; spacing: 14
+                    IconeDisco { externo: cartao.modelData.externo }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 8
+                            Text { text: cartao.modelData.etiqueta || ("Disco " + cartao.modelData.nome); font.pixelSize: 15; font.weight: Font.DemiBold; color: c.texto }
+                            Text { text: cartao.modelData.tamanho; color: c.texto2 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: cartao.modelData.livreTexto; color: c.texto2; font.pixelSize: 12 }
                         }
-                        ColumnLayout {
-                            Layout.fillWidth: true; spacing: 1
-                            Text { text: (modelData.etiqueta || modelData.nome) + "  —  " + modelData.tamanho + (modelData.livreTexto ? " (" + modelData.livreTexto + ")" : "")
-                                   font.weight: Font.Medium; color: c.texto }
-                            Text {
-                                color: modelData.pode ? c.texto2 : c.perigo; elide: Text.ElideRight; Layout.fillWidth: true
-                                text: modelData.pode
-                                      ? (modelData.nome + " · " + modelData.fs.toUpperCase() + " · " + (modelData.disco || "") + (modelData.externo ? " · disco externo (USB)" : "")
-                                         )
-                                      : (modelData.nome + " · " + modelData.motivo)
-                            }
+                        Barra { Layout.fillWidth: true; valor: cartao.modelData.uso }
+                        Text {
+                            Layout.fillWidth: true; elide: Text.ElideRight; color: c.texto2; font.pixelSize: 12
+                            text: cartao.modelData.nome + " · " + cartao.modelData.fs.toUpperCase()
+                                  + (cartao.modelData.externo ? " · disco externo (USB)" : "")
                         }
                     }
-                    MouseArea { anchors.fill: parent; enabled: modelData.pode; cursorShape: Qt.PointingHandCursor; onClicked: janela.alternar(modelData.nome) }
+                    // a marca de escolhido
+                    Rectangle {
+                        width: 26; height: 26; radius: 13
+                        color: cartao.marcada ? c.roxo : "transparent"
+                        border.width: cartao.marcada ? 0 : 2; border.color: "#c4bcdb"
+                        Text { anchors.centerIn: parent; text: "✓"; color: "white"; font.pixelSize: 14; font.weight: Font.Bold; visible: cartao.marcada }
+                    }
                 }
+                MouseArea { id: rato; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            enabled: !juntar.ocupado; onClicked: janela.alternar(cartao.modelData.nome) }
             }
-            Text {
+            ColumnLayout {
+                anchors.centerIn: parent; width: Math.min(parent.width - 60, 460)
                 visible: !juntar.ocupado && juntar.partes.length === 0
-                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.texto2
-                text: "Não há partições livres para juntar (as que têm sistemas ou já estão num disco junto ficam de fora)."
-            }
-            Text {
-                visible: janela.temExternos; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.aviso
-                text: "Escolheu um disco externo (USB): quando não estiver ligado, o disco junto mostra só os ficheiros dos outros."
-            }
-            RowLayout {
                 spacing: 10
-                Text { text: "Nome do disco junto:"; color: c.texto }
-                TextField {
-                    id: campoNome
-                    Layout.preferredWidth: 260; Layout.preferredHeight: 36
-                    placeholderText: "ex.: Arquivo"
-                    font.pixelSize: 14
-                    background: Rectangle { radius: 8; color: c.cartao; border.width: campoNome.activeFocus ? 2 : 1; border.color: campoNome.activeFocus ? c.roxo : c.linha }
+                IconeDisco { Layout.alignment: Qt.AlignHCenter; width: 64; height: 64; radius: 18 }
+                Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: c.texto2
+                       text: "Não há partições livres para juntar.\nAs que têm sistemas ou já estão num disco junto ficam de fora." }
+            }
+        }
+
+        // resumo do que vai ser criado
+        Rectangle {
+            visible: janela.ecra === "novo"
+            Layout.fillWidth: true; implicitHeight: resumo.implicitHeight + 28
+            radius: 14; color: c.cartao; border.width: 1; border.color: c.linha
+            ColumnLayout {
+                id: resumo
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 14
+                spacing: 10
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 12
+                    Text { text: "Nome do disco junto"; color: c.texto; font.weight: Font.Medium }
+                    TextField {
+                        id: campoNome
+                        Layout.preferredWidth: 250; Layout.preferredHeight: 38
+                        placeholderText: "ex.: Arquivo"
+                        font.pixelSize: 14; color: c.texto
+                        background: Rectangle { radius: 10; color: "#faf9fd"; border.width: campoNome.activeFocus ? 2 : 1; border.color: campoNome.activeFocus ? c.roxo : c.linha }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        color: janela.escolhidas.length ? c.roxoEscuro : c.texto2; font.weight: Font.DemiBold
+                        text: janela.escolhidas.length === 0 ? "Escolha duas ou mais"
+                              : janela.escolhidas.length + (janela.escolhidas.length === 1 ? " partição" : " partições") + " · " + janela.legivel(janela.totalEscolhido)
+                    }
+                }
+                Text {
+                    visible: janela.escolhidas.length > 0; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.texto2; font.pixelSize: 12
+                    text: "Lá dentro vai haver uma pasta para cada uma: " + janela.partesEscolhidas.map(p => "«" + (p.etiqueta || "Disco " + p.nome) + "»").join(", ")
+                          + ". O que guardar numa dessas pastas fica nessa partição; o que guardar fora delas vai para a que tiver mais espaço."
+                }
+                Text {
+                    visible: janela.temExternos; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.aviso; font.pixelSize: 12
+                    text: "Escolheu um disco externo (USB): quando não estiver ligado, o disco junto mostra só os ficheiros dos outros."
                 }
             }
         }
@@ -188,30 +348,52 @@ ApplicationWindow {
         }
     }
 
+    // a trabalhar: um véu por cima, com o passo em que vai
+    Rectangle {
+        anchors.fill: parent; visible: juntar.ocupado; color: Qt.rgba(0.96, 0.95, 0.98, 0.82)
+        MouseArea { anchors.fill: parent; hoverEnabled: true }
+        Rectangle {
+            anchors.centerIn: parent; width: 320; height: 130; radius: 16; color: c.cartao; border.width: 1; border.color: c.linha
+            ColumnLayout {
+                anchors.centerIn: parent; spacing: 12
+                BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: juntar.ocupado; implicitWidth: 44; implicitHeight: 44 }
+                Text { Layout.alignment: Qt.AlignHCenter; text: juntar.passo || "A trabalhar…"; color: c.roxoEscuro; font.weight: Font.DemiBold }
+            }
+        }
+    }
+
     // ---- confirmações ---------------------------------------------------------------------------------
-    Dialog {
+    component Caixa: Dialog {
+        id: cx
+        anchors.centerIn: parent; modal: true; padding: 22; topPadding: 18
+        background: Rectangle { radius: 16; color: c.cartao; border.width: 1; border.color: c.linha }
+        Overlay.modal: Rectangle { color: Qt.rgba(0.1, 0.06, 0.2, 0.35) }
+        header: Text { text: cx.title; padding: 22; bottomPadding: 0; font.pixelSize: 18; font.weight: Font.Bold; color: c.texto }
+    }
+    Caixa {
         id: confirmarJuntar
-        anchors.centerIn: parent; width: 520; modal: true
+        width: 540
         title: "Juntar estas partições?"
         contentItem: Text {
-            wrapMode: Text.WordWrap; color: c.texto
+            wrapMode: Text.WordWrap; color: c.texto; lineHeight: 1.15
             text: "Vai ser criado o disco «" + campoNome.text.trim() + "» com:\n\n"
-                  + janela.partesEscolhidas.map(p => "  • " + (p.etiqueta || p.nome) + " (" + p.nome + ", " + p.tamanho + ")").join("\n")
-                  + "\n\nO que muda: em cada partição aparece a pasta «CarinaeOS-Juntos»; o ficheiro dos discos do arranque "
-                  + "(/etc/fstab) ganha as linhas para montar tudo sozinho (fica guardada uma cópia). Nada é formatado nem apagado."
+                  + janela.partesEscolhidas.map(p => "   •  " + (p.etiqueta || "Disco " + p.nome) + "  (" + p.nome + ", " + p.tamanho + ")").join("\n")
+                  + "\n\nEm cada partição aparece a pasta «CarinaeOS-Juntos», e lá dentro uma pasta com o nome dela. "
+                  + "O ficheiro dos discos do arranque (/etc/fstab) ganha as linhas para montar tudo sozinho (fica guardada uma cópia). "
+                  + "Nada é formatado nem apagado."
         }
         footer: RowLayout {
             spacing: 10
             Item { Layout.fillWidth: true }
             Botao { texto: "Cancelar"; onClicado: confirmarJuntar.close() }
             Botao { texto: "Juntar"; destaque: true; onClicado: { confirmarJuntar.close(); juntar.criar(campoNome.text.trim(), janela.escolhidas) } }
-            Item { width: 6 }
+            Item { width: 12; height: 64 }
         }
     }
-    Dialog {
+    Caixa {
         id: confirmarDesfazer
         property string nome: ""
-        anchors.centerIn: parent; width: 480; modal: true
+        width: 480
         title: "Desfazer «" + nome + "»?"
         contentItem: Text {
             wrapMode: Text.WordWrap; color: c.texto
@@ -222,7 +404,7 @@ ApplicationWindow {
             Item { Layout.fillWidth: true }
             Botao { texto: "Cancelar"; onClicado: confirmarDesfazer.close() }
             Botao { texto: "Desfazer"; destaque: true; perigo: true; onClicado: { confirmarDesfazer.close(); juntar.desfazer(confirmarDesfazer.nome) } }
-            Item { width: 6 }
+            Item { width: 12; height: 64 }
         }
     }
 }

@@ -63,12 +63,15 @@ class Juntar(QObject):
         parts = [p for p in self._ler('listar') if p.get('pode') and not p.get('verificar')]
         for p in parts:
             p['tamanho'] = legivel(p['bytes'])
+            p['uso'] = (1 - p['livre'] / p['bytes']) if p.get('livre', -1) >= 0 and p.get('bytes') else -1
             p['livreTexto'] = legivel(p['livre']) + ' livres' if p.get('livre', -1) >= 0 else ''
         self._parts = parts
         juntos = self._ler('estado')
         for j in juntos:
             j['tamanho'] = legivel(j.get('bytes', 0))
             j['livreTexto'] = legivel(j.get('livre', 0))
+            j['uso'] = (1 - j['livre'] / j['bytes']) if j.get('montado') and j.get('bytes') else -1
+            j['pastas'] = [p.get('pasta') or p.get('etiqueta') or os.path.basename(p['dispositivo']) for p in j.get('particoes', [])]
             j['lista'] = ', '.join((p.get('etiqueta') or os.path.basename(p['dispositivo'])) for p in j.get('particoes', []))
         self._juntos = juntos
         self.mudou.emit()

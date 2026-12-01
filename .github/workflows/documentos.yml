@@ -6,6 +6,7 @@ on:
       - dados/usr/local/share/carinaeos/juntar/**
       - dados/usr/local/libexec/carinaeos-portal
       - ferramentas/testes/testar-documentos.py
+      - ferramentas/testes/foto-juntar.py
       - .github/workflows/documentos.yml
   workflow_dispatch:
 jobs:
@@ -41,6 +42,14 @@ jobs:
           cat juntar-erros.txt
           [ $r -eq 124 ] || { echo "FALHA: a janela não ficou aberta ($r)"; exit 1; }
           ! grep -E "Main.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" juntar-erros.txt
+      - name: Juntar discos — fotos da janela
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          timeout 20 python3 ferramentas/testes/foto-juntar.py dados/usr/local/share/carinaeos/juntar/juntar.py 2> fotos-erros.txt > fotos.txt || true
+          cat fotos.txt
+          cat fotos-erros.txt
+          grep -c "@foto" fotos.txt
+          ! grep -E "Main.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" fotos-erros.txt
 
       - name: Portal — Abrir/Salvar pelo D-Bus
         run: |
