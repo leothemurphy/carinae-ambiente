@@ -1965,6 +1965,12 @@ ApplicationWindow {
         readonly property bool imagem: !!it && !it.pasta && /\.(jpe?g|png|webp|gif|bmp|avif|svg|tiff?)$/i.test(it.nome)
         readonly property bool texto: !!it && !it.pasta && /\.(txt|md|markdown|py|js|ts|json|qml|c|h|cpp|hpp|sh|conf|ini|cfg|log|csv|xml|html?|css|desktop|service|ya?ml|toml|rs|go|java|lua|rb|pl|sql)$/i.test(it.nome)
         property string conteudo: ""
+        function abrirCaminho(cam) {
+            dados = {};
+            caminho = cam;
+            arquivos.detalhesCaminho(cam);
+            open();
+        }
         function abrirPara(i) {
             indice = i;
             conteudo = "";
@@ -2737,6 +2743,9 @@ ApplicationWindow {
         ItemMenuW { text: "Nova etiqueta…"; ico: "mais"; visible: !!menuNav.alvo.etiqueta; onTriggered: novaEtiqueta.abrirNova() }
         ItemMenuW { text: "Abrir no Terminal"; ico: "terminal"; enabled: !!menuNav.alvo.caminho && !menuNav.alvo.caminho.startsWith("carinae:")
                     onTriggered: arquivos.abrirTerminal(menuNav.alvo.caminho) }
+        ItemMenuW { text: "Propriedades"; ico: "propriedades"; visible: !menuNav.alvo.etiqueta
+                    enabled: !!menuNav.alvo.caminho && !menuNav.alvo.caminho.startsWith("carinae:")
+                    onTriggered: propriedades.abrirCaminho(menuNav.alvo.caminho) }
     }
 
     MenuW {
@@ -2746,6 +2755,7 @@ ApplicationWindow {
         ItemMenuW { text: "Abrir num novo separador"; ico: "mais"; enabled: !!menuUnidade.alvo.montado; onTriggered: janela.novoSeparador(menuUnidade.alvo.ponto) }
         ItemMenuW { text: "Ejetar"; ico: "ejetar"; visible: !!menuUnidade.alvo.usb && !!menuUnidade.alvo.montado; onTriggered: arquivos.ejetarUnidade(menuUnidade.alvo.dispositivo) }
         ItemMenuW { text: "Abrir no Terminal"; ico: "terminal"; enabled: !!menuUnidade.alvo.montado; onTriggered: arquivos.abrirTerminal(menuUnidade.alvo.ponto) }
+        ItemMenuW { text: "Propriedades"; ico: "propriedades"; enabled: !!menuUnidade.alvo.montado; onTriggered: propriedades.abrirCaminho(menuUnidade.alvo.ponto) }
     }
 
     MenuW {
@@ -2960,6 +2970,12 @@ ApplicationWindow {
         width: 440
         property string caminho
         property var dados: ({})
+        function abrirCaminho(cam) {
+            dados = {};
+            caminho = cam;
+            arquivos.detalhesCaminho(cam);
+            open();
+        }
         function abrirPara(i) {
             dados = {};
             caminho = i >= 0 && i < janela.itensJs.length ? janela.itensJs[i].caminho : arquivos.caminho;
@@ -2983,6 +2999,7 @@ ApplicationWindow {
                 spacing: 9
                 Repeater {
                     model: [["Tipo:", propriedades.dados.tipo], ["Localização:", propriedades.dados.local], ["Tamanho:", propriedades.dados.tamanho],
+                            ["Espaço:", propriedades.dados.espaco], ["Sistema:", propriedades.dados.sistema],
                             ["Conteúdo:", propriedades.dados.conteudo], ["-", "x"], ["Criado:", propriedades.dados.criado],
                             ["Modificado:", propriedades.dados.modificado], ["Acedido:", propriedades.dados.acedido], ["-", "x"],
                             ["Dono:", propriedades.dados.dono], ["Permissões:", propriedades.dados.permissoes],
@@ -3019,6 +3036,12 @@ ApplicationWindow {
         property int indice: -1
         property var apps: []
         property int escolhida: 0
+        function abrirCaminho(cam) {
+            dados = {};
+            caminho = cam;
+            arquivos.detalhesCaminho(cam);
+            open();
+        }
         function abrirPara(i) { indice = i; apps = arquivos.aplicacoesPara(i); escolhida = 0; sempre.marcada = false; open() }
         contentItem: ColumnLayout {
             spacing: 10

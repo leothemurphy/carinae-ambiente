@@ -1,5 +1,5 @@
-// CarinaeOS - Juntar discos (a janela). Nada é formatado: em cada partição cria-se só a pasta CarinaeOS-Juntos,
-// e lá dentro uma pasta com o nome verdadeiro da partição (o que se guarda nela fica nessa partição).
+// CarinaeOS - Juntar discos (a janela). Nada é formatado: em cada partição cria-se só a pasta escondida .CarinaeOS-Juntos;
+// no disco junto, cada partição aparece inteira numa pasta com o nome dela.
 // À esquerda: os discos juntos e os discos do PC (como no "Discos"); à direita: o mapa do escolhido.
 import QtQuick
 import QtQuick.Controls.Basic
@@ -340,7 +340,7 @@ ApplicationWindow {
                     }
                 }
 
-                Titulo { text: vista.j ? "Partições (cada uma tem a sua pasta lá dentro)" : "Partições" }
+                Titulo { text: vista.j ? "Partições (cada uma aparece inteira na sua pasta)" : "Partições" }
                 Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     radius: 12; color: c.cartao; border.width: 1; border.color: c.linha; clip: true
@@ -504,7 +504,7 @@ ApplicationWindow {
                         }
                         Text {
                             visible: janela.escolhidas.length > 0; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.texto2; font.pixelSize: 12
-                            text: "Lá dentro vai haver uma pasta para cada uma: " + janela.partesEscolhidas.map(p => "«" + (p.etiqueta || "Disco " + p.nome) + "»").join(", ")
+                            text: "Lá dentro vai haver uma pasta para cada uma, com tudo o que ela já tem: " + janela.partesEscolhidas.map(p => "«" + (p.etiqueta || "Disco " + p.nome) + "»").join(", ")
                                   + ". O que guardar numa dessas pastas fica nessa partição; o que guardar fora delas vai para a que tiver mais espaço."
                         }
                         Text {
@@ -547,7 +547,7 @@ ApplicationWindow {
             wrapMode: Text.WordWrap; color: c.texto; lineHeight: 1.15
             text: "Vai ser criado o disco «" + campoNome.text.trim() + "» com:\n\n"
                   + janela.partesEscolhidas.map(p => "   •  " + (p.etiqueta || "Disco " + p.nome) + "  (" + p.nome + ", " + p.tamanho + ")").join("\n")
-                  + "\n\nEm cada partição aparece a pasta «CarinaeOS-Juntos», e lá dentro uma pasta com o nome dela. "
+                  + "\n\nNo disco junto, cada partição aparece inteira (com o que já lá tem) numa pasta com o nome dela. Em cada partição é criada só uma pasta escondida, «.CarinaeOS-Juntos», para o que guardar na raiz do disco junto. "
                   + "O ficheiro dos discos do arranque (/etc/fstab) ganha as linhas para montar tudo sozinho (fica guardada uma cópia). "
                   + "Nada é formatado nem apagado."
         }
@@ -566,7 +566,7 @@ ApplicationWindow {
         title: "Desfazer «" + nome + "»?"
         contentItem: Text {
             wrapMode: Text.WordWrap; color: c.texto
-            text: "O disco junto deixa de aparecer. Os ficheiros não são apagados: ficam em cada partição, na pasta «CarinaeOS-Juntos»."
+            text: "O disco junto deixa de aparecer. Nenhum ficheiro é apagado: o que estava em cada partição continua lá, e o que foi guardado na raiz do disco junto fica na pasta escondida «.CarinaeOS-Juntos» dessa partição."
         }
         footer: RowLayout {
             spacing: 10

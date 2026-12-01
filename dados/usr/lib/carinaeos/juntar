@@ -28,7 +28,9 @@ CONF = os.environ.get('CARINAEOS_JUNTOS', '/etc/carinaeos/juntos.json')
 BASE_DISCOS = os.environ.get('CARINAEOS_JUNTAR_DISCOS', '/mnt/carinaeos-discos')
 BASE_JUNTOS = os.environ.get('CARINAEOS_JUNTAR_PONTOS', '/media/juntos')
 REGISTO = os.environ.get('CARINAEOS_JUNTAR_LOG', '/var/log/carinaeos-juntar.log')
-PASTA = 'CarinaeOS-Juntos'
+PASTA = '.CarinaeOS-Juntos'          # (escondida: o que se guarda na raiz do disco junto)
+PASTA_ANTIGA = 'CarinaeOS-Juntos'    # (o nome até 01/12: muda-se sozinho)
+VERSAO = 2                           # 2: a pasta de cada partição mostra a partição inteira
 MARCA = '# CarinaeOS Juntar discos'
 TESTE = os.environ.get('CARINAEOS_JUNTAR_TESTE') == '1'   # (no teste automático, discos virtuais "loop")
 ESP = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b'
@@ -296,6 +298,117 @@ def fstab_gravar(linhas):
     return copia
 
 
+def preparar_ramo(ponto, sub, dono, grupo):
+    """A pasta (escondida) do MergerFS nesta partição e, lá dentro, o sítio onde a partição inteira aparece."""
+    pasta = os.path.join(ponto, PASTA)
+    antiga = os.path.join(ponto, PASTA_ANTIGA)
+    if not os.path.exists(pasta) and os.path.isdir(antiga):
+        os.rename(antiga, pasta)             # (o nome de antes: passa a escondida, com o que tiver dentro)
+    os.makedirs(pasta, exist_ok=True)
+    lugar = os.path.join(pasta, sub)
+    if os.path.isdir(lugar) and not os.path.ismount(lugar) and os.listdir(lugar):
+        # o que se guardou na pasta da partição antes de ela mostrar a partição inteira: vai para a raiz
+        # da própria partição, numa pasta à parte (nada se perde e continua à vista dentro de «sub»)
+        destino, n = os.path.join(ponto, '%s (do disco junto)' % sub), 2
+        while os.path.exists(destino):
+            destino, n = os.path.join(ponto, '%s (do disco junto %d)' % (sub, n)), n + 1
+        os.rename(lugar, destino)
+    os.makedirs(lugar, exist_ok=True)
+    for x in (pasta, lugar):
+        try:
+            os.chown(x, dono, grupo)
+        except OSError:
+            pass
+    return pasta
+
+
+def linhas_binds(nome, info, alvo):
+    """As linhas do fstab que põem cada partição inteira na sua pasta do disco junto (depois do MergerFS)."""
+    esc = lambda x: x.replace(' ', '\\040')
+    return ['%s %s none bind,nofail,x-systemd.requires-mounts-for=%s 0 0  %s: %s'
+            % (esc(i['ponto']), esc(os.path.join(alvo, i['pasta'])), esc(alvo), MARCA, nome) for i in info]
+
+
+def montar_binds(info, alvo, feito=None):
+    for i in info:
+        dst = os.path.join(alvo, i['pasta'])
+        if os.path.ismount(dst):
+            continue
+        if not os.path.ismount(i['ponto']) and not TESTE:
+            continue                          # (um disco que não está ligado: aparece quando voltar)
+        os.makedirs(dst, exist_ok=True)
+        r = correr(['mount', '--bind', i['ponto'], dst])
+        if r.returncode != 0:
+            raise SystemExit('@erro Não consegui pôr %s na pasta «%s»: %s' % (i['dispositivo'], i['pasta'], r.stderr.strip()))
+        if feito is not None:
+            feito['binds'].append(dst)
+
+
+def desmontar_binds(j):
+    for i in j.get('particoes', []):
+        if not i.get('pasta'):
+            continue
+        dst = os.path.join(j['ponto'], i['pasta'])
+        if os.path.ismount(dst) and correr(['umount', dst]).returncode != 0:
+            correr(['umount', '-l', dst])
+
+
+def atualizar():
+    """Os discos juntos feitos antes: a pasta de cada partição passa a mostrar a partição inteira."""
+    lista = ler_conf()
+    mudou = False
+    for j in lista:
+        if j.get('versao', 1) >= VERSAO:
+            continue
+        nome, alvo, info = j['nome'], j['ponto'], j.get('particoes', [])
+        print('@passo A atualizar «%s»…' % nome, flush=True)
+        for i in info:
+            if not i.get('pasta'):
+                i['pasta'] = nome_da_pasta(dict(etiqueta=i.get('etiqueta'), nome=os.path.basename(i['dispositivo'])),
+                                           [x['pasta'] for x in info if x.get('pasta')])
+        # o fstab: os ramos com o nome novo e as linhas das pastas das partições
+        linhas, saida, marca_aqui, ops = fstab_linhas(), [], False, ''
+        ramos = [os.path.join(i['ponto'], PASTA) for i in info]
+        for ln in linhas:
+            if marca_aqui and 'fuse.mergerfs' in ln:
+                c = ln.split()
+                c[0] = ':'.join(r.replace(' ', '\\040') for r in ramos)
+                ops = c[3]
+                ln = ' '.join(c)
+            marca_aqui = ln.strip() == '%s: %s' % (MARCA, nome)
+            saida.append(ln)
+        for n in linhas_binds(nome, info, alvo):
+            conteudo, marca = n.split('  ' + MARCA)
+            if conteudo not in saida:
+                saida += [MARCA + marca, conteudo]
+        # desmonta, muda o nome das pastas, volta a montar
+        desmontar_binds(j)
+        if os.path.ismount(alvo) and correr(['umount', alvo]).returncode != 0:
+            correr(['umount', '-l', alvo])
+        dono = int(os.environ.get('PKEXEC_UID') or os.environ.get('SUDO_UID') or 1000)
+        try:
+            grupo = pwd.getpwuid(dono).pw_gid
+        except KeyError:
+            grupo = dono
+        for i in info:
+            if os.path.ismount(i['ponto']) or TESTE:
+                preparar_ramo(i['ponto'], i['pasta'], dono, grupo)
+        copia = fstab_gravar(saida)
+        presentes = [r for r, i in zip(ramos, info) if os.path.isdir(r)]
+        ops = ops or ('defaults,allow_other,cache.files=off,category.create=epmfs,moveonenospc=true,'
+                      'minfreespace=1G,fsname=carinaeos-juntos')
+        r = correr([MERGERFS, '-o', ops.replace(',nofail', '').replace('nofail,', ''), ':'.join(presentes), alvo])
+        if r.returncode != 0:
+            raise SystemExit('@erro O MergerFS não conseguiu voltar a juntar «%s»: %s' % (nome, r.stderr.strip()))
+        montar_binds(info, alvo)
+        j['versao'] = VERSAO
+        mudou = True
+        reg('atualizado «%s» (cópia do fstab em %s)' % (nome, copia))
+    if mudou:
+        gravar_conf(lista)
+    print('@feito')
+
+
 def criar(nome, parts):
     nome = nome_seguro(nome)
     if not nome:
@@ -325,11 +438,13 @@ def criar(nome, parts):
 
     linhas = fstab_linhas()
     novas, ramos, info = [], [], []
-    feito = dict(montadas=[], fstab=None, alvo=None)
+    feito = dict(montadas=[], fstab=None, alvo=None, binds=[], pool=False)
     try:
         _juntar(nome, escolhidas, linhas, novas, ramos, info, dono, grupo, feito)
     except SystemExit:
         # algo falhou a meio: tudo volta a ficar como estava (fstab, montagens), e o erro segue para a janela
+        for b in reversed(feito['binds']):
+            correr(['umount', b])
         if feito['alvo'] and os.path.ismount(feito['alvo']):
             correr(['umount', feito['alvo']])
         if feito['alvo']:
@@ -385,17 +500,10 @@ def _juntar(nome, escolhidas, linhas, novas, ramos, info, dono, grupo, feito):
                     msg += ' — o Windows pode ter deixado este disco "em uso" (arranque rápido ou hibernação): ' \
                            'desligue o arranque rápido no Windows e volte a tentar.'
                 raise SystemExit('@erro Não consegui montar %s: %s' % (p['nome'], msg))
-        pasta = os.path.join(ponto, PASTA)
-        os.makedirs(pasta, exist_ok=True)
-        # dentro do disco junto, cada partição tem a sua pasta com o nome verdadeiro (ex.: «ARQUIVOS»):
-        # o que se guarda lá dentro fica sempre nessa partição. Na raiz, o MergerFS escolhe a mais livre.
+        # dentro do disco junto, cada partição tem a sua pasta com o nome verdadeiro (ex.: «ARQUIVOS»),
+        # que mostra a partição inteira (o que já lá estava incluído). Na raiz, o MergerFS escolhe a mais livre.
         sub = nome_da_pasta(p, [i['pasta'] for i in info])
-        os.makedirs(os.path.join(pasta, sub), exist_ok=True)
-        for x in (pasta, os.path.join(pasta, sub)):
-            try:
-                os.chown(x, dono, grupo)
-            except OSError:
-                pass
+        pasta = preparar_ramo(ponto, sub, dono, grupo)
         ramos.append(pasta)
         info.append(dict(uuid=p['uuid'], dispositivo=p['dispositivo'], ponto=ponto, nossa=nossa,
                          etiqueta=p['etiqueta'], fs=p['fs'], pasta=sub, bytes=p['bytes']))
@@ -407,6 +515,7 @@ def _juntar(nome, escolhidas, linhas, novas, ramos, info, dono, grupo, feito):
            'minfreespace=%s,fsname=carinaeos-juntos,nofail') % os.environ.get('CARINAEOS_JUNTAR_RESERVA', '1G')
     novas.append('%s %s fuse.mergerfs %s 0 0  %s: %s' % (':'.join(r.replace(' ', '\\040') for r in ramos),
                                                        alvo.replace(' ', '\\040'), ops, MARCA, nome))
+    novas += linhas_binds(nome, info, alvo)
     # (o fstab não aceita comentários no fim da linha: a marca vai numa linha só dela, por cima)
     linhas_fstab = []
     for n in novas:
@@ -418,12 +527,15 @@ def _juntar(nome, escolhidas, linhas, novas, ramos, info, dono, grupo, feito):
     r = correr([MERGERFS, '-o', ops.replace(',nofail', ''), ':'.join(ramos), alvo])
     if r.returncode != 0:
         raise SystemExit('@erro O MergerFS não conseguiu juntar: %s' % (r.stderr.strip() or 'erro %d' % r.returncode))
+    feito['pool'] = True
     try:
         os.chown(alvo, dono, grupo)
     except OSError:
         pass
+    print('@passo A pôr cada partição na sua pasta…', flush=True)
+    montar_binds(info, alvo, feito)
     lista = ler_conf()
-    lista.append(dict(nome=nome, ponto=alvo, particoes=info, criado=time.strftime('%Y-%m-%d %H:%M')))
+    lista.append(dict(nome=nome, ponto=alvo, particoes=info, versao=VERSAO, criado=time.strftime('%Y-%m-%d %H:%M')))
     gravar_conf(lista)
     reg('criado «%s»: %s (cópia do fstab em %s)' % (nome, ', '.join(i['dispositivo'] for i in info), copia))
     print('@json ' + json.dumps(dict(ponto=alvo, copia_fstab=copia), ensure_ascii=False))
@@ -435,6 +547,7 @@ def desfazer(nome):
     j = next((x for x in lista if x['nome'] == nome), None)
     if not j:
         raise SystemExit('@erro Não há nenhum disco junto chamado «%s».' % nome)
+    desmontar_binds(j)
     r = correr(['umount', j['ponto']])
     if r.returncode != 0 and os.path.ismount(j['ponto']):
         correr(['umount', '-l', j['ponto']])
@@ -500,6 +613,10 @@ if __name__ == '__main__':
         print(json.dumps(listar(), ensure_ascii=False))
     elif a[0] == 'estado':
         print(json.dumps(estado(), ensure_ascii=False))
+    elif a[0] == 'atualizar':
+        if os.geteuid() != 0:
+            raise SystemExit('@erro Tem de correr como administrador (pkexec).')
+        atualizar()
     elif a[0] in ('criar', 'desfazer'):
         if os.geteuid() != 0:
             raise SystemExit('@erro Tem de correr como administrador (pkexec).')
@@ -510,4 +627,4 @@ if __name__ == '__main__':
         else:
             raise SystemExit('uso: juntar criar NOME PART PART… | desfazer NOME')
     else:
-        raise SystemExit('uso: juntar listar | estado | criar NOME PART PART… | desfazer NOME')
+        raise SystemExit('uso: juntar listar | estado | criar NOME PART PART… | desfazer NOME | atualizar')

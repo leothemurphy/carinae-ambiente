@@ -179,6 +179,22 @@ ICONES_EXT = {
 }
 
 
+def ler_juntos():
+    """Os discos juntos (Juntar discos): /etc/carinaeos/juntos.json."""
+    try:
+        with open('/etc/carinaeos/juntos.json', encoding='utf-8') as f:
+            j = json.load(f)
+        return j if isinstance(j, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def parte_de_junto(ponto):
+    """Uma partição que faz parte de um disco junto (aparece o disco junto, não ela sozinha)."""
+    ponto = ponto or ''
+    return ponto.startswith('/mnt/carinaeos-discos/') or ponto.startswith('/media/juntos/')
+
+
 def tamanho_legivel(n):
     """1234567 -> '1,2 MB' (como o Explorador)."""
     if n is None:
@@ -2624,15 +2640,10 @@ class Arquivos(QObject):
                         grupo='computador'))
         for d in self._unidades(rapido=True):
             # as partições de um disco junto não aparecem sozinhas: aparece o disco junto
-            if d['montado'] and not (d.get('ponto') or '').startswith('/mnt/carinaeos-discos/'):
+            if d['montado'] and not parte_de_junto(d.get('ponto')):
                 nav.append(dict(nome=d['nome'], caminho=d['ponto'], icone=d['icone'], nivel=1, grupo='computador'))
         # os discos juntos (Juntar discos: várias partições como um só disco)
-        try:
-            with open('/etc/carinaeos/juntos.json', encoding='utf-8') as f:
-                juntos = json.load(f)
-        except (OSError, ValueError):
-            juntos = []
-        for j in juntos if isinstance(juntos, list) else []:
+        for j in ler_juntos():
             if j.get('ponto') and os.path.ismount(j['ponto']):
                 nav.append(dict(nome=j.get('nome') or 'Disco junto', caminho=j['ponto'], icone='win:disco', nivel=1,
                                 grupo='computador'))
@@ -2710,8 +2721,14 @@ class Arquivos(QObject):
                 if d['montado'] and (c == d['ponto'] or c.startswith(d['ponto'].rstrip('/') + '/')):
                     if len(d['ponto']) >= len(base):
                         base = d['ponto']
+            n = ic = None
+            for j in ler_juntos():
+                pj = (j.get('ponto') or '').rstrip('/')
+                if pj and (c == pj or c.startswith(pj + '/')):
+                    base, n, ic = pj, j.get('nome') or os.path.basename(pj), 'win:disco'
             partes.append(dict(nome='Este computador', caminho='carinae:computador', icone='win:computador'))
-            n, ic = self._nome_unidade(base)
+            if not n:
+                n, ic = self._nome_unidade(base)
             partes.append(dict(nome=n or ('Sistema' if base == '/' else os.path.basename(base)), caminho=base,
                                icone=ic or 'win:disco'))
         resto = c[len(base):].strip('/')
@@ -2752,7 +2769,8 @@ class Arquivos(QObject):
                 dict(nome=os.path.basename(x), caminho=x, icone=icone_de(x, True)) for x in self._fixadas()
                 if e_rede(x) or os.path.isdir(x)], recentes=self._recentes())
         elif c == 'carinae:computador':
-            self._pagina_dados = dict(pastas=self.pastas_utilizador(), unidades=self._unidades(),
+            self._pagina_dados = dict(pastas=self.pastas_utilizador(),
+                                      unidades=[d for d in self._unidades() if not parte_de_junto(d.get('ponto'))],
                                       redes=self.redes)
         elif c == 'carinae:rede':
             self._pagina_dados = dict(redes=self.redes, servidores=self._servidores, aProcurar=True)
@@ -3195,6 +3213,15 @@ class Arquivos(QObject):
             cam = self._itens[indice]['caminho']
         else:
             cam = self._caminho
+        self._detalhes_de(cam)
+
+    @Slot(str)
+    def detalhesCaminho(self, cam):
+        """Propriedades de um sítio da coluna da esquerda (um disco, um disco junto, uma pasta)."""
+        if cam and not cam.startswith('carinae:'):
+            self._detalhes_de(cam)
+
+    def _detalhes_de(self, cam):
         try:
             st = os.stat(cam)
         except OSError:
@@ -3213,6 +3240,36 @@ class Arquivos(QObject):
                  acedido=time.strftime('%d/%m/%Y, %H:%M', time.localtime(st.st_atime)),
                  permissoes=oct(st.st_mode & 0o777)[2:], dono=dono,
                  somenteLeitura=not os.access(cam, os.W_OK), oculto=os.path.basename(cam).startswith('.'))
+        if pasta and os.path.ismount(cam):
+            # um disco (ou um disco junto): o espaço vem do próprio disco, sem contar ficheiro a ficheiro
+            fs, dev = '', ''
+            try:
+                with open('/proc/self/mountinfo', encoding='utf-8') as f:
+                    for ln in f:
+                        a, _, b = ln.partition(' - ')
+                        if a.split()[4].replace('\\040', ' ') == cam:
+                            fs, dev = b.split()[0], b.split()[1]
+            except (OSError, IndexError):
+                pass
+            junto = next((j for j in ler_juntos() if (j.get('ponto') or '').rstrip('/') == cam.rstrip('/')), None)
+            try:
+                sv = os.statvfs(cam)
+                total, livre = sv.f_blocks * sv.f_frsize, sv.f_bavail * sv.f_frsize
+                usado = max(0, total - sv.f_bfree * sv.f_frsize)
+                d.update(tamanho='%s ocupados' % tamanho_legivel(usado),
+                         espaco='%s livres de %s (%d%% ocupado)' % (tamanho_legivel(livre), tamanho_legivel(total),
+                                                                  round(100 * (1 - livre / total)) if total else 0))
+            except OSError:
+                pass
+            if junto:
+                partes = ', '.join(p.get('pasta') or p.get('etiqueta') or os.path.basename(p.get('dispositivo', ''))
+                                   for p in junto.get('particoes', []))
+                d.update(tipo='Disco junto (%d partições)' % len(junto.get('particoes', [])), conteudo='Partições: ' + partes,
+                         sistema='MergerFS')
+            else:
+                d.update(tipo='Disco', sistema=(fs + ('  ·  ' + dev if dev.startswith('/dev/') else '')).strip())
+            self.detalhesProntos.emit(d)
+            return
         self.detalhesProntos.emit(d)
         if pasta:
             def contar():
