@@ -1,0 +1,20 @@
+name: Juntar discos (MergerFS)
+on:
+  push:
+    paths:
+      - dados/usr/lib/carinaeos/juntar
+      - ferramentas/testes/testar-juntar.sh
+      - .github/workflows/juntar.yml
+  workflow_dispatch:
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            dados/usr/lib/carinaeos
+            ferramentas/testes
+          sparse-checkout-cone-mode: false
+      - run: sudo apt-get install -y -q mergerfs ntfs-3g dosfstools >/dev/null && mergerfs --version | head -1
+      - run: sudo bash ferramentas/testes/testar-juntar.sh
