@@ -1,0 +1,45 @@
+CarinaeOS Wayland — fase 0  (26/11/2026 13:58)
+A instalar: libwlroots-0.19-dev libinput-dev libdrm-dev libudev-dev libseat-dev libxcb-res0-dev libxcb-ewmh-dev qt6-wayland-dev qt6-wayland-dev-tools qt6-base-private-dev hwdata
+  ok
+
+== Versões
+  wlroots-0.19         0.19.3
+  wayland-server       1.23.1
+  wayland-client       1.23.1
+  wayland-protocols    1.44
+  xkbcommon            1.7.0
+  libinput             1.28.1
+  pixman-1             0.44.0
+  cairo                1.18.4
+  libdrm               2.4.124
+  libseat              0.9.1
+  xwayland             24.1.6
+  Qt6WaylandClient     6.8.2
+  Xwayland            The X.Org Foundation Xwayland Version 24.1.6 (12401006)
+  qtwaylandscanner    /usr/lib/qt6/libexec/qtwaylandscanner
+  wayland-scanner     wayland-scanner 1.23.1
+  protocolos em       //usr/share/wayland-protocols
+    tem: staging/ext-session-lock
+    tem: staging/ext-idle-notify
+    tem: staging/ext-foreign-toplevel-list
+    tem: staging/ext-image-copy-capture
+    tem: staging/ext-workspace
+    tem: staging/xdg-activation
+    tem: staging/cursor-shape
+    tem: unstable/xdg-decoration
+    tem: stable/xdg-shell
+
+== Placa gráfica
+  00:02.0 Display controller [0380]: Intel Corporation Xeon E3-1200 v3/4th Gen Core Processor Integrated Graphics Controller [8086:0412] (rev 06)
+  	Kernel driver in use: i915
+  01:00.0 VGA compatible controller [0300]: NVIDIA Corporation GK208B [GeForce GT 710] [10de:128b] (rev a1)
+  	Kernel driver in use: nvidia
+  driver NVIDIA: 470.256.02, NVIDIA GeForce GT 710
+  /dev/dri: by-path card0 card1 renderD128 renderD129 
+  sessão atual: x11  ·  ecrãs:
+    Monitors: 2
+     0: +*HDMI-0 1920/1152x1080/648+1600+0  HDMI-0
+     1: +DVI-I-0 1600/423x900/238+0+92  DVI-I-0
+  seatd/logind: active · grupo video: sim
+
+Feito. Mande ao Claude o ficheiro: /home/leo/carinaeos-correcoes/wayland/versoes.txt

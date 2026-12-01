@@ -1,0 +1,67 @@
+# CarinaeOS - instala o ambiente (X11 + Wayland + os ficheiros do sistema de referência) em 5 distribuições
+# e confirma: os programas compilados arrancam com todas as bibliotecas, o QML carrega sem módulos em falta,
+# e os ficheiros instalados são IGUAIS aos de dados/ (iguais ao PC de referência).
+name: Distribuições
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  distro:
+    strategy:
+      fail-fast: false
+      matrix:
+        imagem: ["debian:trixie", "ubuntu:25.10", "fedora:latest", "archlinux:latest", "opensuse/tumbleweed"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar e verificar em ${{ matrix.imagem }}
+        run: |
+          docker run --rm -v "$PWD:/src" ${{ matrix.imagem }} bash -c '
+            set -e
+            case "${{ matrix.imagem }}" in
+              debian*|ubuntu*) apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl ca-certificates git >/dev/null ;;
+              fedora*) dnf install -y -q curl git >/dev/null ;;
+              archlinux*) pacman -Syu --noconfirm curl git >/dev/null ;;
+              opensuse*) zypper --non-interactive refresh >/dev/null && zypper -n install curl git tar gzip >/dev/null ;;
+            esac
+            cp -a /src /tmp/amb && cd /tmp/amb
+            bash instalar.sh
+            echo "== verificação"
+            falta=0
+            for b in gravidade aurora carinae-terminal carinae-bloqueio carinae-senha carinae-energia carinae-vigia-bandeja startcarinae; do
+              [ -x /usr/local/bin/$b ] && echo "  ok  $b" || { echo "  FALTA  $b"; falta=1; }
+            done
+            if [ -f /usr/share/wayland-sessions/carinaeos-wayland.desktop ]; then
+              echo "  ok  sessão Wayland"
+              for b in gravidade-wl aurora-wl carinae-bloqueio-wl carinae-energia-wl carinae-captura-wl carinae-monitores-wl; do
+                [ -x /usr/local/bin/$b ] && echo "  ok  $b" || { echo "  FALTA  $b"; falta=1; }
+              done
+            else
+              echo "  AVISO: sem a sessão Wayland nesta distribuição"
+            fi
+            for b in $(find /usr/local/bin -type f); do
+              head -c4 $b | grep -q ELF || continue
+              if ldd $b | grep -q "not found"; then echo "  biblioteca em falta em $b:"; ldd $b | grep "not found"; falta=1; fi
+            done
+            # os ficheiros iguais aos do PC de referência
+            dif=0
+            cd /tmp/amb/dados
+            for f in $(find . -type f | sed "s#^\./##"); do
+              case "$f" in etc/pam.d/carinae-bloqueio) continue ;; esac
+              cmp -s "$f" "/$f" || { echo "  DIFERENTE  /$f"; dif=$((dif+1)); }
+            done
+            [ $dif = 0 ] && echo "  ok  todos os ficheiros iguais aos do PC de referência" || falta=1
+            python3 -c "import PySide6.QtCore, PySide6.QtGui, PySide6.QtQml, PySide6.QtQuick, PySide6.QtNetwork; print(\"  ok  PySide6\", PySide6.__version__)" || falta=1
+            export QT_QPA_PLATFORM=offscreen HOME=/tmp/casa XDG_RUNTIME_DIR=/tmp/run; mkdir -p $HOME $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+            for app in aurora carinaeos-configuracoes carinaeos-arquivos; do
+              timeout 15 /usr/local/bin/$app > /tmp/$app.log 2>&1 || true
+              if grep -E "is not installed|module .* not found|No module named|plugin cannot be loaded|failed to load component" /tmp/$app.log; then
+                echo "  ERRO de módulos em $app"; falta=1
+              else echo "  ok  $app carrega sem módulos em falta"; fi
+            done
+            exit $falta
+          '
