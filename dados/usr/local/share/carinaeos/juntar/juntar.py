@@ -30,14 +30,22 @@ class Juntar(QObject):
         self._passo, self._erro, self._ocupado = '', '', False
 
     def _ler(self, acao):
+        """O que o motor diz; se ele falhar, o erro aparece na janela (em vez de uma lista vazia)."""
         try:
             r = subprocess.run([sys.executable, MOTOR, acao], capture_output=True, text=True, timeout=60)
+        except (subprocess.SubprocessError, OSError) as e:
+            self._erro = 'Não consegui ler os discos: %s' % e
+            return []
+        try:
             return json.loads(r.stdout or '[]')
-        except (subprocess.SubprocessError, ValueError, OSError):
+        except ValueError:
+            ultima = (r.stderr.strip().splitlines() or ['sem resposta'])[-1]
+            self._erro = 'Não consegui ler os discos: %s' % ultima
             return []
 
     @Slot()
     def atualizar(self):
+        self._erro = ''
         parts = self._ler('listar')
         for p in parts:
             p['tamanho'] = legivel(p['bytes'])

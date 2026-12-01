@@ -34,6 +34,10 @@ ESP = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b'
 FS_OK = ('ext4', 'ext3', 'ext2', 'btrfs', 'xfs', 'f2fs', 'ntfs', 'ntfs3', 'exfat', 'vfat')
 
 
+# o blkid, o mount, o umount… estão em /usr/sbin, que nem sempre está no caminho de um utilizador normal
+os.environ['PATH'] = os.environ.get('PATH', '/usr/bin:/bin') + ':/usr/sbin:/sbin'
+
+
 def reg(t):
     try:
         with open(REGISTO, 'a', encoding='utf-8') as f:
@@ -148,6 +152,7 @@ def listar():
         dev = d['name']
         fs = (d.get('fstype') or '').lower()
         pontos = [p for p in (d.get('mountpoints') or []) if p]
+        pontos = [p for p in pontos if not p.startswith('/run/carinaeos-restaurar/')]
         motivo = ''
         if disco and disco.get('name') == iso and iso:
             motivo = 'É a pen do CarinaeOS (a ISO)'
@@ -262,6 +267,10 @@ def criar(nome, parts):
             novas.append('UUID=%s %s %s %s 0 0  %s: %s' % (p['uuid'], ponto, tipo, ops, MARCA, nome))
             nossa = True
         os.makedirs(ponto, exist_ok=True)
+        # montada só para ler pelo "Restaurar uma cópia" (a procurar cópias): sai dali primeiro
+        for pt, _tipo in montagens().get(p['dispositivo'], []):
+            if pt.startswith('/run/carinaeos-restaurar/'):
+                correr(['umount', pt])
         if not os.path.ismount(ponto):
             if p['montada'] and p['montada'] != ponto:
                 correr(['umount', p['dispositivo']])
