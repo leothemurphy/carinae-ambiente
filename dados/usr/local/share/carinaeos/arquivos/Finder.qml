@@ -1063,20 +1063,31 @@ ApplicationWindow {
                         visible: barraEscolher.filtros.length > 1
                         texto: (barraEscolher.filtros[arquivos.filtroEscolha] || ["Todos os ficheiros"])[0] + "  ▾"
                         onClicado: menuFiltros.popup()
-                        MenuW {
+                        // a lista dos tipos (um Popup simples: só muda quando se clica num deles)
+                        Popup {
                             id: menuFiltros
-                            Instantiator {
-                                model: barraEscolher.filtros
-                                delegate: ItemMenuW {
-                                    required property var modelData
-                                    required property int index
-                                    text: modelData[0]
-                                    checkable: true
-                                    checked: index === arquivos.filtroEscolha
-                                    onTriggered: arquivos.definirFiltroEscolha(index)
+                            y: -implicitHeight - 4
+                            padding: 5
+                            width: Math.max(220, parent.width)
+                            function popup() { open() }
+                            background: Rectangle { radius: 8; color: t.menu; border.width: 0.5; border.color: t.menuBorda }
+                            contentItem: Column {
+                                Repeater {
+                                    model: barraEscolher.filtros
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        required property int index
+                                        width: menuFiltros.width - 10; height: 26; radius: 4
+                                        color: rf.containsMouse ? t.acento : "transparent"
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter; x: 10
+                                            text: (index === arquivos.filtroEscolha ? "✓  " : "    ") + modelData[0]
+                                            color: rf.containsMouse ? t.acentoTexto : t.texto; font.pixelSize: 13
+                                        }
+                                        MouseArea { id: rf; anchors.fill: parent; hoverEnabled: true
+                                                    onClicked: { arquivos.definirFiltroEscolha(index); menuFiltros.close() } }
+                                    }
                                 }
-                                onObjectAdded: (i, o) => menuFiltros.insertItem(i, o)
-                                onObjectRemoved: (i, o) => menuFiltros.removeItem(o)
                             }
                         }
                     }
