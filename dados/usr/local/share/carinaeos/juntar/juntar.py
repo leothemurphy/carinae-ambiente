@@ -1,0 +1,115 @@
+#!/usr/bin/python3
+"""CarinaeOS - Juntar discos (a janela). O trabalho é do /usr/lib/carinaeos/juntar (MergerFS)."""
+import json
+import os
+import subprocess
+import sys
+
+from PySide6.QtCore import Property, QObject, QProcess, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
+from PySide6.QtQml import QQmlApplicationEngine
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+MOTOR = os.environ.get('CARINAEOS_JUNTAR') or '/usr/lib/carinaeos/juntar'
+
+
+def legivel(n):
+    n = float(n or 0)
+    for u in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if n < 1024 or u == 'TB':
+            return ('%.0f %s' if u in ('B', 'KB') else '%.1f %s') % (n, u)
+        n /= 1024
+
+
+class Juntar(QObject):
+    mudou = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._parts, self._juntos = [], []
+        self._passo, self._erro, self._ocupado = '', '', False
+
+    def _ler(self, acao):
+        try:
+            r = subprocess.run([sys.executable, MOTOR, acao], capture_output=True, text=True, timeout=60)
+            return json.loads(r.stdout or '[]')
+        except (subprocess.SubprocessError, ValueError, OSError):
+            return []
+
+    @Slot()
+    def atualizar(self):
+        parts = self._ler('listar')
+        for p in parts:
+            p['tamanho'] = legivel(p['bytes'])
+            p['livreTexto'] = legivel(p['livre']) + ' livres' if p.get('livre', -1) >= 0 else ''
+        self._parts = parts
+        juntos = self._ler('estado')
+        for j in juntos:
+            j['tamanho'] = legivel(j.get('bytes', 0))
+            j['livreTexto'] = legivel(j.get('livre', 0))
+            j['lista'] = ', '.join((p.get('etiqueta') or os.path.basename(p['dispositivo'])) for p in j.get('particoes', []))
+        self._juntos = juntos
+        self.mudou.emit()
+
+    def _correr(self, args, fim):
+        self._erro, self._ocupado = '', True
+        self.mudou.emit()
+        p = QProcess(self)
+
+        def ler():
+            for ln in bytes(p.readAllStandardOutput()).decode('utf-8', 'replace').splitlines():
+                if ln.startswith('@passo '):
+                    self._passo = ln[7:]
+                    self.mudou.emit()
+
+        def acabou(codigo, _e):
+            ler()
+            err = bytes(p.readAllStandardError()).decode('utf-8', 'replace').strip()
+            if codigo != 0:
+                linha = [x for x in err.splitlines() if x.startswith('@erro ')]
+                self._erro = linha[-1][6:] if linha else (err.splitlines()[-1] if err else 'Não foi possível (cancelado?).')
+            self._ocupado, self._passo = False, ''
+            self.atualizar()
+            fim(codigo == 0)
+        p.readyReadStandardOutput.connect(ler)
+        p.finished.connect(acabou)
+        p.start('pkexec', [MOTOR] + args)
+        self._proc = p
+
+    partes = Property('QVariantList', lambda s: s._parts, notify=mudou)
+    juntos = Property('QVariantList', lambda s: s._juntos, notify=mudou)
+    passo = Property(str, lambda s: s._passo, notify=mudou)
+    erro = Property(str, lambda s: s._erro, notify=mudou)
+    ocupado = Property(bool, lambda s: s._ocupado, notify=mudou)
+    feito = Signal(str)
+
+    @Slot(str, 'QVariantList')
+    def criar(self, nome, nomes):
+        self._correr(['criar', nome] + [str(n) for n in nomes], lambda ok: ok and self.feito.emit('criado'))
+
+    @Slot(str)
+    def desfazer(self, nome):
+        self._correr(['desfazer', nome], lambda ok: ok and self.feito.emit('desfeito'))
+
+    @Slot(str)
+    def abrir(self, ponto):
+        subprocess.Popen(['carinaeos-arquivos', ponto], start_new_session=True)
+
+
+def main():
+    app = QGuiApplication(sys.argv)
+    app.setApplicationDisplayName('Juntar discos')
+    app.setDesktopFileName('carinaeos-juntar')
+    app.setWindowIcon(QIcon.fromTheme('drive-multidisk'))
+    j = Juntar()
+    motor = QQmlApplicationEngine()
+    motor.rootContext().setContextProperty('juntar', j)
+    motor.load(os.path.join(AQUI, 'Main.qml'))
+    if not motor.rootObjects():
+        return 1
+    j.atualizar()
+    return app.exec()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

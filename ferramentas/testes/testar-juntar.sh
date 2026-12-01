@@ -4,12 +4,12 @@ set -u
 J=${JUNTAR:-$(cd "$(dirname "$0")/../.." && pwd)/dados/usr/lib/carinaeos/juntar}
 T=$(mktemp -d)
 export CARINAEOS_JUNTAR_TESTE=1 CARINAEOS_FSTAB=$T/fstab CARINAEOS_JUNTOS=$T/juntos.json \
-       CARINAEOS_JUNTAR_DISCOS=$T/discos CARINAEOS_JUNTAR_PONTOS=$T/juntos CARINAEOS_JUNTAR_LOG=$T/log SUDO_UID=1001
+       CARINAEOS_JUNTAR_DISCOS=$T/discos CARINAEOS_JUNTAR_PONTOS=$T/juntos CARINAEOS_JUNTAR_LOG=$T/log CARINAEOS_JUNTAR_RESERVA=50M SUDO_UID=1001
 useradd -m -u 1001 leo 2>/dev/null || true
 echo "UUID=raiz / ext4 defaults 0 1" > $T/fstab
 falhas=0
 ok() { if eval "$2"; then echo "  ok   $1"; else echo "  FALHA $1"; falhas=$((falhas+1)); fi; }
-truncate -s 300M $T/a.img $T/b.img $T/c.img
+truncate -s 2G $T/a.img $T/b.img $T/c.img
 A=$(losetup -f --show $T/a.img); B=$(losetup -f --show $T/b.img); C=$(losetup -f --show $T/c.img)
 mkfs.ext4 -q -L DADOS $A; mkfs.vfat -n PEN $B >/dev/null; mkfs.ntfs -Q -F -L WIN $C >/dev/null
 # o disco A já tem ficheiros da pessoa: têm de continuar lá, intactos

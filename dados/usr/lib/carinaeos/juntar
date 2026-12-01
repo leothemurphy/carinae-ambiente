@@ -276,7 +276,7 @@ def criar(nome, parts):
     alvo = os.path.join(BASE_JUNTOS, nome)
     os.makedirs(alvo, exist_ok=True)
     ops = ('defaults,allow_other,cache.files=off,category.create=mfs,moveonenospc=true,'
-           'minfreespace=2G,fsname=carinaeos-juntos,nofail')
+           'minfreespace=%s,fsname=carinaeos-juntos,nofail') % os.environ.get('CARINAEOS_JUNTAR_RESERVA', '1G')
     novas.append('%s %s fuse.mergerfs %s 0 0  %s: %s' % (':'.join(r.replace(' ', '\\040') for r in ramos),
                                                        alvo.replace(' ', '\\040'), ops, MARCA, nome))
     # (o fstab não aceita comentários no fim da linha: a marca vai numa linha só dela, por cima)
