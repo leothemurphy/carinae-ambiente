@@ -67,6 +67,22 @@ def passos():
         depois(100, lambda: open(os.path.join(pasta, 'novo-pelo-terminal.iso'), 'a').write('y' * 5000))
         depois(2500, lambda: ok([i for i in arq._itens if i['nome'] == 'novo-pelo-terminal.iso'][0]['tamanhoNum'] == 5001,
                                 'o tamanho de um ficheiro a crescer atualiza-se'))
+        # seleção por retângulo: arrastar o rato do vazio (em baixo) até à primeira linha
+        def laco(fase):
+            from PySide6.QtCore import QPoint, Qt
+            from PySide6.QtTest import QTest
+            w = [x for x in QGuiApplication.topLevelWindows() if x.isVisible()][0]
+            if fase == 0:
+                arq.limparSelecao()
+                QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(700, 520))
+            elif fase < 6:
+                QTest.mouseMove(w, QPoint(700 - fase * 20, 520 - fase * 80))
+            else:
+                captura('laco')
+                QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(600, 120))
+        for k in range(7):
+            depois(150, lambda k=k: laco(k))
+        depois(300, lambda: ok(len(arq.selecao) >= 3, 'arrastar no vazio seleciona vários: %s' % [arq._itens[i]['nome'] for i in arq.selecao]))
         depois(100, lambda: os.remove(os.path.join(pasta, 'a.txt')))
         depois(1200, lambda: (ok('a.txt' not in nomes(), 'ficheiro apagado desaparece sozinho'), captura('2')))
         depois(100, lambda: QGuiApplication.quit())

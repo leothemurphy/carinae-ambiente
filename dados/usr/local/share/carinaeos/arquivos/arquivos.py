@@ -1766,6 +1766,14 @@ class Arquivos(QObject):
         if ESCOLHER and ESCOLHER['modo'] == 'salvar' and not item['pasta']:
             self.escolhaPedida.emit(item['nome'])
 
+    @Slot('QVariantList')
+    def definirSelecao(self, indices):
+        """A seleção por retângulo (arrastar o rato no vazio)."""
+        novo = sorted({int(i) for i in indices if 0 <= int(i) < len(self._itens)})
+        if novo != self._selecao:
+            self._selecao = novo
+            self.mudou.emit()
+
     @Slot(int, int)
     def selecionarIntervalo(self, de, ate):
         a, b = sorted((de, ate))

@@ -651,16 +651,98 @@ ApplicationWindow {
                             }
                         }
 
-                        // clique no vazio: tira a seleção; botão direito: menu do fundo
+                        // clique no vazio: tira a seleção; botão direito: menu do fundo; arrastar no vazio: um
+                        // retângulo que seleciona os ficheiros que apanha (com Ctrl junta-os aos que já estavam).
+                        // Fica por cima das vistas Lista e Ícones; um clique num ficheiro, no cabeçalho ou nas barras
+                        // de rolar passa para baixo (mouse.accepted = false), e a roda do rato também.
                         MouseArea {
+                            id: laco
                             anchors.fill: parent
+                            z: 5
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            readonly property bool naLista: lista.visible
+                            readonly property var vista: naLista ? lista : grelha
+                            readonly property bool ativo: lista.visible || grelha.visible
+                            property real cx0: 0; property real cy0: 0     // onde começou, nas coordenadas do conteúdo
+                            property real mx: 0; property real my: 0       // onde está o rato (na vista)
+                            property bool lacando: false
+                            property var base: []
+                            function conteudo(x, y) {   // de coordenadas deste MouseArea para as do conteúdo da vista
+                                const v = vista;
+                                return Qt.point(x - v.x + v.contentX - v.originX, y - v.y + v.contentY - v.originY);
+                            }
+                            function itemEm(x, y) {
+                                const v = vista;
+                                return v.indexAt(x - v.x + v.contentX, y - v.y + v.contentY);
+                            }
+                            function atualizar() {
+                                const v = vista, a = conteudo(mx, my);
+                                const x1 = Math.min(cx0, a.x), x2 = Math.max(cx0, a.x), y1 = Math.min(cy0, a.y), y2 = Math.max(cy0, a.y);
+                                const r = base.slice();
+                                const n = janela.itensJs.length;
+                                if (naLista) {
+                                    const h = 24;
+                                    for (let i = Math.max(0, Math.floor(y1 / h)); i < n && i * h < y2; i++) if (r.indexOf(i) === -1) r.push(i);
+                                } else {
+                                    const cols = Math.max(1, Math.floor(v.width / v.cellWidth));
+                                    for (let i = 0; i < n; i++) {
+                                        const ix = (i % cols) * v.cellWidth + 8, iy = Math.floor(i / cols) * v.cellHeight + 4;
+                                        const iw = v.cellWidth - 16, ih = v.cellHeight - 8;
+                                        if (ix < x2 && ix + iw > x1 && iy < y2 && iy + ih > y1 && r.indexOf(i) === -1) r.push(i);
+                                    }
+                                }
+                                arquivos.definirSelecao(r);
+                            }
                             onPressed: (r) => {
+                                const sobreItem = ativo && itemEm(r.x, r.y) >= 0;
+                                const noCabecalho = naLista && lista.visible && r.y < cabecalho.height;
+                                const naBarra = r.x > width - 14 || (naLista && r.y > height - 14 && lista.contentWidth > lista.width);
+                                if (sobreItem || noCabecalho || naBarra) { r.accepted = false; return; }
                                 vistaPasta.forceActiveFocus();
                                 janela.renomearIndice = -1;
-                                if (!(r.modifiers & Qt.ControlModifier)) arquivos.limparSelecao();
-                                if (r.button === Qt.RightButton) menuFundo.popup();
+                                const juntar = r.modifiers & (Qt.ControlModifier | Qt.ShiftModifier);
+                                base = juntar ? arquivos.selecao.slice() : [];
+                                if (!juntar) arquivos.limparSelecao();
+                                if (r.button === Qt.RightButton) { menuFundo.popup(); janela.mostrarDetalhesPainel(); return; }
+                                const c = conteudo(r.x, r.y);
+                                cx0 = c.x; cy0 = c.y; mx = r.x; my = r.y;
+                                lacando = false;
                                 janela.mostrarDetalhesPainel();
+                            }
+                            onPositionChanged: (r) => {
+                                if (!pressed || !ativo || !(r.buttons & Qt.LeftButton)) return;
+                                mx = r.x; my = r.y;
+                                const c = conteudo(r.x, r.y);
+                                if (!lacando && Math.abs(c.x - cx0) + Math.abs(c.y - cy0) < 6) return;
+                                lacando = true;
+                                atualizar();
+                            }
+                            onReleased: { lacando = false; rolarLaco.stop() }
+                            onCanceled: { lacando = false; rolarLaco.stop() }
+                            // perto da borda de cima ou de baixo, a vista rola sozinha (para apanhar mais)
+                            Timer {
+                                id: rolarLaco
+                                interval: 30; repeat: true
+                                running: laco.lacando && (laco.my < laco.vista.y + 24 || laco.my > laco.vista.y + laco.vista.height - 24)
+                                onTriggered: {
+                                    const v = laco.vista;
+                                    const passo = laco.my < v.y + 24 ? -14 : 14;
+                                    const max = Math.max(v.originY, v.originY + v.contentHeight - v.height);
+                                    v.contentY = Math.max(v.originY, Math.min(max, v.contentY + passo));
+                                    laco.atualizar();
+                                }
+                            }
+                            // o retângulo, desenhado nas coordenadas do conteúdo (acompanha quando a vista rola)
+                            Rectangle {
+                                visible: laco.lacando
+                                readonly property real ox: laco.vista.x - laco.vista.contentX + laco.vista.originX
+                                readonly property real oy: laco.vista.y - laco.vista.contentY + laco.vista.originY
+                                readonly property point a: laco.lacando ? laco.conteudo(laco.mx, laco.my) : Qt.point(0, 0)
+                                x: ox + Math.min(laco.cx0, a.x); y: oy + Math.min(laco.cy0, a.y)
+                                width: Math.abs(a.x - laco.cx0); height: Math.abs(a.y - laco.cy0)
+                                color: Qt.rgba(t.acento.r, t.acento.g, t.acento.b, 0.16)
+                                border.width: 1; border.color: t.acento
+                                radius: 2
                             }
                         }
 
