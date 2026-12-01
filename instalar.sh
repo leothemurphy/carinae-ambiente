@@ -26,7 +26,7 @@ fi
 S=""; [ "$(id -u)" -eq 0 ] || S=sudo
 
 echo "== 1/3  Sessão X11: dependências e compilação"
-( cd "$AQUI/fonte/ambiente" && ./instalar-universal.sh )
+( cd "$AQUI/fonte/ambiente" && bash ./instalar-universal.sh )
 
 echo "== 2/3  Sessão Wayland"
 if bash "$AQUI/fonte/wayland/instalar-wayland.sh"; then WL=1; else WL=0; echo "  (a sessão Wayland não ficou instalada nesta distribuição; a X11 está pronta)"; fi
