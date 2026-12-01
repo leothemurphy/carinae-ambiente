@@ -4,6 +4,13 @@ O ambiente gráfico do **CarinaeOS** — Gravidade (janelas) + Aurora (barra, Do
 e os apps Carinae — para instalar **em qualquer distribuição Linux**, com as duas sessões: **X11** e **Wayland**.
 É o mesmo ambiente do CarinaeOS: os ficheiros em `dados/` são cópias exatas do sistema de referência.
 
+## Como é
+
+| | |
+|---|---|
+| ![Área de trabalho](capturas/area.jpg) | ![Lançador](capturas/faixa.jpg) |
+| ![Menu do lótus](capturas/menu.jpg) | ![Dock e leitor de música](capturas/musica.jpg) |
+
 ## Instalar
 
 ```bash
