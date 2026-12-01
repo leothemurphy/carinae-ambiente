@@ -4,17 +4,26 @@ As fotos saem em base64 entre marcas @foto NOME / @fim (para se verem a partir d
 import base64, importlib.util, json, os, sys, tempfile
 
 falso = os.path.join(tempfile.mkdtemp(), 'motor.py')
+G = 2**30
+def P(dev, et, fs, tam, livre, disco, ddev, dbytes, pode=True, motivo='', externo=False, junto='', montada=''):
+    return dict(dispositivo='/dev/' + dev, nome=dev, etiqueta=et, fs=fs, uuid=dev, bytes=int(tam * G), livre=int(livre * G) if livre >= 0 else -1,
+                disco=disco, externo=externo, montada=montada, pode=pode, motivo=motivo, verificar=False,
+                disco_dev='/dev/' + ddev, disco_bytes=int(dbytes * G), junto=junto)
 partes = [
-    dict(dispositivo='/dev/sdb2', nome='sdb2', etiqueta='ARQUIVOS', fs='ntfs', uuid='a', bytes=230 * 2**30, livre=int(179.5 * 2**30), disco='SAMSUNG HD502HJ', externo=False, montada='/media/leo/ARQUIVOS', pode=True, motivo='', verificar=False),
-    dict(dispositivo='/dev/sdb3', nome='sdb3', etiqueta='', fs='ext4', uuid='b', bytes=80 * 2**30, livre=60 * 2**30, disco='SAMSUNG HD502HJ', externo=False, montada='', pode=True, motivo='', verificar=False),
-    dict(dispositivo='/dev/sdb5', nome='sdb5', etiqueta='Novo volume', fs='ntfs', uuid='c', bytes=int(155.2 * 2**30), livre=int(20 * 2**30), disco='SAMSUNG HD502HJ', externo=False, montada='', pode=True, motivo='', verificar=False),
-    dict(dispositivo='/dev/sdd1', nome='sdd1', etiqueta='HD EXTERNO', fs='exfat', uuid='d', bytes=931 * 2**30, livre=500 * 2**30, disco='WD Elements', externo=True, montada='', pode=True, motivo='', verificar=False),
-    dict(dispositivo='/dev/sda3', nome='sda3', etiqueta='fedora', fs='btrfs', uuid='e', bytes=463 * 2**30, livre=-1, disco='WDC', externo=False, montada='', pode=False, motivo='Tem um sistema Linux instalado', verificar=False),
+    P('sda1', '', 'vfat', 0.6, 0.5, 'WDC WD5000AAKX', 'sda', 465.8, False, 'É a partição de arranque (EFI)'),
+    P('sda2', '', 'ext4', 2, 1.2, 'WDC WD5000AAKX', 'sda', 465.8, False, 'É o arranque de outro sistema'),
+    P('sda3', 'fedora', 'btrfs', 463.2, 300, 'WDC WD5000AAKX', 'sda', 465.8, False, 'Tem um sistema Linux instalado'),
+    P('sdb2', 'ARQUIVOS', 'ntfs', 230, 179.5, 'SAMSUNG HD502HJ', 'sdb', 465.8, montada='/media/leo/ARQUIVOS'),
+    P('sdb3', '', 'ext4', 80, 60, 'SAMSUNG HD502HJ', 'sdb', 465.8),
+    P('sdb4', '', 'vfat', 0.5, 0.4, 'SAMSUNG HD502HJ', 'sdb', 465.8, False, 'É a partição de arranque (EFI)'),
+    P('sdb5', 'Novo volume', 'ntfs', 155.2, 20, 'SAMSUNG HD502HJ', 'sdb', 465.8),
+    P('sdd1', 'HD EXTERNO', 'exfat', 931, 500, 'WD Elements', 'sdd', 931.5, externo=True),
 ]
-juntos = [dict(nome='Arquivo', ponto='/media/juntos/Arquivo', montado=True, bytes=465 * 2**30, livre=260 * 2**30,
-               particoes=[dict(dispositivo='/dev/sdb2', etiqueta='ARQUIVOS', pasta='ARQUIVOS'),
-                          dict(dispositivo='/dev/sdb3', etiqueta='', pasta='Disco sdb3'),
-                          dict(dispositivo='/dev/sdb5', etiqueta='Novo volume', pasta='Novo volume')], faltam=[])]
+juntos = [dict(nome='Arquivo', ponto='/media/juntos/Arquivo', montado=True, bytes=465 * G, livre=260 * G,
+               particoes=[dict(dispositivo='/dev/sdb2', etiqueta='ARQUIVOS', pasta='ARQUIVOS', fs='ntfs', ligada=True, bytes=230 * G, livre=int(179.5 * G)),
+                          dict(dispositivo='/dev/sdb3', etiqueta='', pasta='Disco sdb3', fs='ext4', ligada=True, bytes=80 * G, livre=60 * G),
+                          dict(dispositivo='/dev/sdd1', etiqueta='HD EXTERNO', pasta='HD EXTERNO', fs='exfat', ligada=False, bytes=931 * G)],
+               faltam=['/dev/sdd1'])]
 with open(falso, 'w') as f:
     f.write('import sys, json\nprint(json.dumps(%r if sys.argv[1] == "listar" else %r))\n' % (partes, juntos))
 os.environ['CARINAEOS_JUNTAR'] = falso
@@ -46,14 +55,16 @@ def tirar(nome):
 def passo(i=[0]):
     w = motor.rootObjects()[0]
     k = i[0]; i[0] += 1
-    if k == 0:
-        tirar('lista')
-        w.setProperty('ecra', 'novo')
-        w.setProperty('escolhidas', ['sdb2', 'sdb3', 'sdd1'])
-    elif k == 1:
-        tirar('novo')
-    else:
+    ecras = [('junto', None), ('disco', 1), ('disco', 0), ('novo', None)]
+    if k > 0:
+        tirar('%d-%s' % (k, ecras[k - 1][0]))
+    if k >= len(ecras):
         QGuiApplication.quit(); return
+    tipo, ind = ecras[k]
+    w.setProperty('selTipo', tipo)
+    w.setProperty('selI', ind or 0)
+    if tipo == 'novo':
+        w.setProperty('escolhidas', ['sdb3', 'sdb5'])
     QTimer.singleShot(700, passo)
 
 

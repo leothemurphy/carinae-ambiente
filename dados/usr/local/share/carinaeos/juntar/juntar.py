@@ -27,7 +27,7 @@ class Juntar(QObject):
 
     def __init__(self):
         super().__init__()
-        self._parts, self._juntos = [], []
+        self._parts, self._juntos, self._discos = [], [], []
         self._passo, self._erro, self._ocupado = '', '', False
 
     def _ler(self, acao):
@@ -59,20 +59,49 @@ class Juntar(QObject):
         self._recarregar()
 
     def _recarregar(self):
-        # só aparecem as partições que se podem mesmo juntar (as outras ficam de fora, sem avisos)
-        parts = [p for p in self._ler('listar') if p.get('pode') and not p.get('verificar')]
-        for p in parts:
+        todas = self._ler('listar')
+        for p in todas:
             p['tamanho'] = legivel(p['bytes'])
             p['uso'] = (1 - p['livre'] / p['bytes']) if p.get('livre', -1) >= 0 and p.get('bytes') else -1
             p['livreTexto'] = legivel(p['livre']) + ' livres' if p.get('livre', -1) >= 0 else ''
-        self._parts = parts
+            if p.get('junto'):
+                p['tipo'], p['estado'] = 'junto', 'No disco junto «%s»' % p['junto']
+            elif p.get('pode') and not p.get('verificar'):
+                p['tipo'], p['estado'] = 'livre', 'Pode juntar-se'
+            else:
+                p['tipo'], p['estado'] = 'fora', (p.get('motivo') or 'Não deu para ver o que tem') + ' — fica de fora'
+        # só aparecem para escolher as partições que se podem mesmo juntar (as outras ficam de fora, sem avisos)
+        self._parts = [p for p in todas if p['tipo'] == 'livre']
+        # os discos físicos, como no "Discos": cada um com as suas partições e o espaço que sobra
+        discos, ordem = {}, []
+        for p in todas:
+            k = p.get('disco_dev') or p['disco']
+            if k not in discos:
+                ordem.append(k)
+                discos[k] = dict(dev=k, modelo=p.get('disco') or os.path.basename(k), bytes=p.get('disco_bytes') or 0,
+                                 externo=p.get('externo'), partes=[])
+            discos[k]['partes'].append(p)
+        self._discos = []
+        for k in ordem:
+            d = discos[k]
+            ocupado = sum(p['bytes'] for p in d['partes'])
+            d['bytes'] = max(d['bytes'], ocupado)
+            d['sobra'] = d['bytes'] - ocupado
+            d['tamanho'] = legivel(d['bytes'])
+            d['sobraTexto'] = legivel(d['sobra'])
+            self._discos.append(d)
         juntos = self._ler('estado')
         for j in juntos:
             j['tamanho'] = legivel(j.get('bytes', 0))
             j['livreTexto'] = legivel(j.get('livre', 0))
             j['uso'] = (1 - j['livre'] / j['bytes']) if j.get('montado') and j.get('bytes') else -1
-            j['pastas'] = [p.get('pasta') or p.get('etiqueta') or os.path.basename(p['dispositivo']) for p in j.get('particoes', [])]
-            j['lista'] = ', '.join((p.get('etiqueta') or os.path.basename(p['dispositivo'])) for p in j.get('particoes', []))
+            for p in j.get('particoes', []):
+                p['nome'] = os.path.basename(p['dispositivo'])
+                p['tamanho'] = legivel(p.get('bytes', 0))
+                p['uso'] = (1 - p['livre'] / p['bytes']) if p.get('ligada') and p.get('bytes') and 'livre' in p else -1
+                p['livreTexto'] = legivel(p['livre']) + ' livres' if p.get('ligada') and 'livre' in p else 'não está ligada'
+            j['pastas'] = [p.get('pasta') or p.get('etiqueta') or p['nome'] for p in j.get('particoes', [])]
+            j['lista'] = ', '.join((p.get('etiqueta') or p['nome']) for p in j.get('particoes', []))
         self._juntos = juntos
         self.mudou.emit()
 
@@ -103,6 +132,7 @@ class Juntar(QObject):
 
     partes = Property('QVariantList', lambda s: s._parts, notify=mudou)
     juntos = Property('QVariantList', lambda s: s._juntos, notify=mudou)
+    discos = Property('QVariantList', lambda s: s._discos, notify=mudou)
     passo = Property(str, lambda s: s._passo, notify=mudou)
     erro = Property(str, lambda s: s._erro, notify=mudou)
     ocupado = Property(bool, lambda s: s._ocupado, notify=mudou)

@@ -247,6 +247,8 @@ def listar():
             livre=int(d.get('fsavail') or 0) if d.get('fsavail') else LIVRES.get(dev, -1),
             disco=(disco or {}).get('model') or os.path.basename((disco or {}).get('name') or ''),
             externo=externo, montada=pontos[0] if pontos else '', pode=not motivo, motivo=motivo,
+            disco_dev=(disco or {}).get('name') or '', disco_bytes=int((disco or {}).get('size') or 0),
+            junto=em_uso.get(d.get('uuid'), ''),
             verificar=verificar))
     return saida
 
@@ -476,6 +478,18 @@ def estado():
         except OSError:
             d['montado'], d['bytes'], d['livre'] = False, 0, 0
         d['faltam'] = [p['dispositivo'] for p in j.get('particoes', []) if not os.path.ismount(p['ponto'])]
+        partes = []
+        for p in j.get('particoes', []):
+            q = dict(p)
+            q['ligada'] = os.path.ismount(p['ponto'])
+            if q['ligada']:
+                try:
+                    st = os.statvfs(p['ponto'])
+                    q['bytes'], q['livre'] = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+                except OSError:
+                    pass
+            partes.append(q)
+        d['particoes'] = partes
         saida.append(d)
     return saida
 
