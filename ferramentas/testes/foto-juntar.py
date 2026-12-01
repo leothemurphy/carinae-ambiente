@@ -30,14 +30,13 @@ fotos = []
 
 
 def tirar(nome):
-    w = QGuiApplication.topLevelWindows()[0]
-    img = w.grabWindow()
+    img = motor.rootObjects()[0].grabWindow()
     b = QBuffer(); b.open(QIODevice.WriteOnly); img.save(b, 'PNG')
     print('@foto %s\n%s\n@fim' % (nome, base64.b64encode(bytes(b.data())).decode()), flush=True)
 
 
 def passo(i=[0]):
-    w = QGuiApplication.topLevelWindows()[0]
+    w = motor.rootObjects()[0]
     k = i[0]; i[0] += 1
     if k == 0:
         tirar('lista')
