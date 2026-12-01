@@ -581,8 +581,36 @@ static void atualizar_tema(void) {
     }
 }
 
+/* de que lado ficam os botões: ~/.config/carinaeos/gravidade.conf, "botoes = esquerda | windows | fechar"
+   (a mesma opção da sessão X11). O padrão do CarinaeOS é à esquerda: fechar, minimizar, maximizar.
+   Relê-se só quando o ficheiro muda (um stat por moldura desenhada). */
+static bool botoes_esquerda(void) {
+    static long visto = -2;
+    static bool esq = true;
+    const char *h = getenv("HOME");
+    char p[512];
+    snprintf(p, sizeof(p), "%s/.config/carinaeos/gravidade.conf", h ? h : "");
+    struct stat st;
+    const long m = stat(p, &st) == 0 ? (long)st.st_mtime : -1;
+    if (m == visto) return esq;
+    visto = m;
+    esq = true;
+    FILE *f = m >= 0 ? fopen(p, "r") : NULL;
+    if (f) {
+        char linha[256];
+        while (fgets(linha, sizeof(linha), f)) {
+            char k[64], v[64];
+            if (linha[0] == '#' || sscanf(linha, " %63[^= ] = %63s", k, v) != 2) continue;
+            if (!strcmp(k, "botoes")) esq = !(strcmp(v, "windows") == 0 || strcmp(v, "fechar") == 0 || strcmp(v, "direita") == 0);
+        }
+        fclose(f);
+    }
+    return esq;
+}
+
 /* centro do botão i (0 fechar, 1 minimizar, 2 maximizar), em coordenadas da moldura */
 static double centro_botao_x(int W, int lado, int i) {
+    if (botoes_esquerda()) return lado + 8 + BOTAO_W / 2 + i * BOTAO_PASSO;    /* fechar, minimizar, maximizar */
     const int dir = W - lado - 8 - BOTAO_W / 2;
     return dir - (i == BOTAO_FECHAR ? 0 : i == BOTAO_MAXIMIZAR ? BOTAO_PASSO : 2 * BOTAO_PASSO);
 }

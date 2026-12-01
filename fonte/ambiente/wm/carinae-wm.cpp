@@ -421,9 +421,11 @@ static Monitor &monitorDoRato() {
 // ---------------------------------------------------------------------------------------------
 static void corCairo(cairo_t *cr, Cor c) { cairo_set_source_rgba(cr, c.r, c.g, c.b, 1.0); }
 
-// onde ficam os botões (~/.config/carinaeos/gravidade.conf, "botoes = mac | windows | fechar"; a Supernova escolhe)
-//   mac: fechar, minimizar, maximizar à esquerda;  windows: minimizar, maximizar, fechar à direita;  fechar: só o fechar, à direita
-static std::string disposicaoBotoes = "mac";
+// onde ficam os botões (~/.config/carinaeos/gravidade.conf, "botoes = esquerda | windows | fechar")
+//   esquerda (o padrão do CarinaeOS): fechar, minimizar, maximizar à esquerda, em caixinhas;
+//   windows: minimizar, maximizar, fechar à direita;  fechar: só o fechar, à direita
+//   ("mac" é o nome antigo de "esquerda": as bolinhas do macOS deixaram de ser usadas)
+static std::string disposicaoBotoes = "esquerda";
 // Alt+Tab: "simples" (a janela escolhida vem logo para a frente) ou "painel" (a Aurora mostra o painel
 // com as janelas e só no fim a escolhida vem para a frente)
 static std::string modoAlternar = "simples";
@@ -431,14 +433,14 @@ static bool botaoExiste(int i) { return disposicaoBotoes != "fechar" || i == 0; 
 // no estilo Windows os botões são caixinhas (28 × 20) lado a lado, como no resto do CarinaeOS
 static const int BOTAO_W = 28, BOTAO_H = 20, BOTAO_PASSO = 32;
 static int centroBotaoX(Cliente *c, int i) {
-    if (disposicaoBotoes == "mac") return BORDA + 16 + i * 22;
+    if (disposicaoBotoes == "esquerda") return BORDA + 8 + BOTAO_W / 2 + i * BOTAO_PASSO;   // fechar, minimizar, maximizar
     const int dir = c->mw() - BORDA - 8 - BOTAO_W / 2;  // o botão mais à direita
     if (disposicaoBotoes == "fechar") return dir;
     return dir - (i == 0 ? 0 : i == 2 ? BOTAO_PASSO : 2 * BOTAO_PASSO);       // minimizar, maximizar, fechar
 }
 // a zona dos botões na barra do título (para mostrar os símbolos ao passar o rato)
 static bool naZonaBotoes(Cliente *c, int x) {
-    if (disposicaoBotoes == "mac") return x > BORDA && x < centroBotaoX(c, 2) + 12;
+    if (disposicaoBotoes == "esquerda") return x > BORDA && x < centroBotaoX(c, 2) + BOTAO_W / 2 + 2;
     const int esq = disposicaoBotoes == "fechar" ? centroBotaoX(c, 0) : centroBotaoX(c, 1);
     return x > esq - BOTAO_W / 2 - 2 && x < c->mw() - BORDA;
 }
@@ -487,7 +489,7 @@ static int zonaEm(const Monitor &m, int px, int py) {
 
 static void lerGravidadeConf() {
     lerZonas();
-    disposicaoBotoes = "mac";
+    disposicaoBotoes = "esquerda";
     modoAlternar = "simples";
     const char *home = getenv("HOME");
     std::ifstream f(std::string(home ? home : "") + "/.config/carinaeos/gravidade.conf");
@@ -499,7 +501,8 @@ static void lerGravidadeConf() {
         auto apara = [](std::string x) { size_t a = x.find_first_not_of(" \t\r"), b = x.find_last_not_of(" \t\r");
                                          return a == std::string::npos ? std::string() : x.substr(a, b - a + 1); };
         k = apara(k); v = apara(v);
-        if (k == "botoes" && (v == "mac" || v == "windows" || v == "fechar")) disposicaoBotoes = v;
+        if (k == "botoes" && (v == "esquerda" || v == "mac" || v == "windows" || v == "fechar"))
+            disposicaoBotoes = v == "mac" ? "esquerda" : v;
         if (k == "alttab" && (v == "simples" || v == "painel")) modoAlternar = v;
     }
 }
