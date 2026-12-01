@@ -35,8 +35,12 @@ def tirar(nome):
     if len(sys.argv) > 2:
         os.makedirs(sys.argv[2], exist_ok=True)
         img.save(os.path.join(sys.argv[2], 'juntar-%s.png' % nome))
-    b = QBuffer(); b.open(QIODevice.WriteOnly); img.save(b, 'PNG')
-    print('@foto %s\n%s\n@fim' % (nome, base64.b64encode(bytes(b.data())).decode()), flush=True)
+    b = QBuffer(); b.open(QIODevice.WriteOnly); img.save(b, 'JPG', 85)
+    d = base64.b64encode(bytes(b.data())).decode()
+    print('@foto %s' % nome)
+    for k in range(0, len(d), 3000):          # (linhas curtas: o registo do CI corta as compridas)
+        print(d[k:k + 3000])
+    print('@fim', flush=True)
 
 
 def passo(i=[0]):
