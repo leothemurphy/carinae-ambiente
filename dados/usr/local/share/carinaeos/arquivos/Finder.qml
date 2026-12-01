@@ -1505,6 +1505,8 @@ ApplicationWindow {
                 color: (ln.modelData.uso || 0) > 0.9 ? "#e0566b" : t.acento
             }
         }
+        // debaixo do rato: quanto há livre (ex.: «35,2 GB livres de 220 GB»)
+        DicaW { visible: ln.comBarra && rln.containsMouse && !!ln.modelData.usoTexto; text: ln.modelData.usoTexto || "" }
         MouseArea {
             id: rln
             anchors.fill: parent

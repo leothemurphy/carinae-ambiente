@@ -2662,8 +2662,10 @@ class Arquivos(QObject):
                             etiqueta=True, etqIndice=i, padrao=bool(e.get('padrao'))))
         nav.append(dict(nome='Nova etiqueta…', acao='novaEtiqueta', icone='list-add', nivel=0))
         nav.append(dict(separador=True))
+        # o espaço do disco do sistema (onde estão também as pastas da pessoa): a barra por baixo de "Este computador"
+        uso, txt = uso_de(HOME)
         nav.append(dict(nome='Este computador', caminho='carinae:computador', icone='win:computador', nivel=0,
-                        grupo='computador'))
+                        grupo='computador', uso=uso, usoTexto=txt))
         for d in self._unidades(rapido=True):
             # as partições de um disco junto não aparecem sozinhas: aparece o disco junto
             if d['montado'] and not parte_de_junto(d.get('ponto')):
