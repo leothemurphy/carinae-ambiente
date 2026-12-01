@@ -45,7 +45,7 @@ jobs:
       - name: Juntar discos — fotos da janela
         run: |
           export QT_QPA_PLATFORM=offscreen
-          timeout 20 python3 ferramentas/testes/foto-juntar.py dados/usr/local/share/carinaeos/juntar/juntar.py 2> fotos-erros.txt > fotos.txt || true
+          timeout 20 python3 ferramentas/testes/foto-juntar.py dados/usr/local/share/carinaeos/juntar/juntar.py capturas 2> fotos-erros.txt > fotos.txt || true
           cat fotos.txt
           cat fotos-erros.txt
           grep -c "@foto" fotos.txt

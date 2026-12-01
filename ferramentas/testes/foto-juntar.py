@@ -32,6 +32,9 @@ fotos = []
 
 def tirar(nome):
     img = motor.rootObjects()[0].grabWindow()
+    if len(sys.argv) > 2:
+        os.makedirs(sys.argv[2], exist_ok=True)
+        img.save(os.path.join(sys.argv[2], 'juntar-%s.png' % nome))
     b = QBuffer(); b.open(QIODevice.WriteOnly); img.save(b, 'PNG')
     print('@foto %s\n%s\n@fim' % (nome, base64.b64encode(bytes(b.data())).decode()), flush=True)
 
