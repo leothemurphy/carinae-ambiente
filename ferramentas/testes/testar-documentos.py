@@ -87,6 +87,18 @@ def passos():
         depois(100, lambda: os.remove(os.path.join(pasta, 'a.txt')))
         depois(1200, lambda: (ok('a.txt' not in nomes(), 'ficheiro apagado desaparece sozinho'), captura('2'),
                               print('  vigia:', arq._vigia.directories(), len(arq._vigia.files()), 'relógio ativo:', arq._vigia_relogio.isActive(), flush=True)))
+        # etiquetas: 5 padrão (não se apagam), criar, mudar o nome/cor, apagar as criadas
+        etq = lambda: [(e['nome'], e['padrao']) for e in arq.etiquetas]  # noqa: E731
+        depois(100, lambda: ok(sum(1 for _, p in etq() if p) == 5 and len(etq()) == 5, '5 etiquetas padrão: %s' % etq()))
+        depois(100, lambda: arq.criarEtiqueta('Trabalho', '#1abc9c', 'folder'))
+        depois(100, lambda: ok(('Trabalho', False) in etq(), 'criar uma etiqueta'))
+        depois(100, lambda: arq.mudarEtiqueta(0, 'Urgente', '#e84393', ''))
+        depois(100, lambda: ok(etq()[0] == ('Urgente', True) and arq.etiquetas[0]['cor'] == '#e84393', 'renomear e mudar a cor de uma padrão'))
+        depois(100, lambda: arq.removerEtiqueta(0))
+        depois(100, lambda: ok(etq()[0][0] == 'Urgente', 'uma padrão não se apaga'))
+        depois(100, lambda: arq.removerEtiqueta([n for n, _ in etq()].index('Trabalho')))
+        depois(100, lambda: ok('Trabalho' not in [n for n, _ in etq()], 'apagar uma etiqueta criada'))
+        depois(100, lambda: ok(any(n.get('acao') == 'novaEtiqueta' for n in arq.navegacao), '"Nova etiqueta…" na barra lateral'))
         depois(100, lambda: QGuiApplication.quit())
     elif CASO == 'salvar':
         depois(1500, lambda: (ok(arq.caminho == pasta, 'abriu na pasta pedida'),

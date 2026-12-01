@@ -932,7 +932,7 @@ class Arquivos(QObject):
                 cor = (e.get('cor') or '#95a5a6').lstrip('#')
                 saida.append(dict(nome=e['nome'], caminho=self._pasta_etq(e['nome']),
                                   icone='etq:%s:%s' % (cor, e.get('icone') or 'folder'),
-                                  etiqueta=True, etqIndice=i))
+                                  etiqueta=True, etqIndice=i, padrao=bool(e.get('padrao'))))
         saida.append(dict(nome='Nova etiqueta…', acao='novaEtiqueta', icone='list-add'))
         saida += [dict(titulo='Rede')]
         if True:
@@ -1174,26 +1174,42 @@ class Arquivos(QObject):
 
     # ---- etiquetas (nome, cor e ícone próprios) --------------------------------
     ETQ_CFG = os.path.join(HOME, '.config/carinaeos/arquivos-etiquetas.json')
-    CORES_ETQ_PADRAO = [('Vermelho', '#e74c3c'), ('Laranja', '#e67e22'), ('Amarelo', '#f1c40f'),
-                        ('Verde', '#2ecc71'), ('Azul', '#3498db'), ('Roxo', '#9b59b6'),
-                        ('Cinzento', '#95a5a6')]
+    # as 5 etiquetas padrão: podem mudar de nome e de cor, mas não se apagam (marcadas com "padrao")
+    CORES_ETQ_PADRAO = [('Vermelho', '#e74c3c'), ('Amarelo', '#f1c40f'), ('Verde', '#2ecc71'),
+                        ('Azul', '#3498db'), ('Roxo', '#9b59b6')]
+    # as cores para escolher numa etiqueta nova ou ao editar
+    CORES_ETQ = ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c', '#3498db', '#9b59b6', '#e84393', '#95a5a6']
 
     def _ler_etiquetas(self):
+        lista = None
         try:
             with open(self.ETQ_CFG, encoding='utf-8') as f:
                 dados = json.load(f)
             if isinstance(dados, list):
-                return [e for e in dados if isinstance(e, dict) and e.get('nome')]
+                lista = [e for e in dados if isinstance(e, dict) and e.get('nome')]
         except Exception:
             pass
-        # primeira vez: parte das pastas que já existem em ~/Etiquetas
-        saida = []
+        if lista is not None:
+            # as padrão estão sempre lá (as listas antigas não tinham a marca: reconhecem-se pelo nome)
+            if not any(e.get('padrao') for e in lista):
+                nomes = {n.lower(): n for n, _ in self.CORES_ETQ_PADRAO}
+                for e in lista:
+                    if e['nome'].lower() in nomes:
+                        e['padrao'] = True
+                existentes = {e['nome'].lower() for e in lista}
+                for n, cor in self.CORES_ETQ_PADRAO:
+                    if n.lower() not in existentes:
+                        lista.append(dict(nome=n, cor=cor, icone='folder', padrao=True))
+                self._etq = lista
+                self._gravar_etiquetas()
+            return lista
+        # primeira vez: as 5 padrão, e as pastas que já existam em ~/Etiquetas
+        saida = [dict(nome=n, cor=cor, icone='folder', padrao=True) for n, cor in self.CORES_ETQ_PADRAO]
         pasta = os.path.join(HOME, 'Etiquetas')
-        cores = dict(self.CORES_ETQ_PADRAO)
         if os.path.isdir(pasta):
             for n in sorted(os.listdir(pasta)):
-                if os.path.isdir(os.path.join(pasta, n)):
-                    saida.append(dict(nome=n, cor=cores.get(n, '#95a5a6'), icone='folder'))
+                if os.path.isdir(os.path.join(pasta, n)) and n.lower() not in {e['nome'].lower() for e in saida}:
+                    saida.append(dict(nome=n, cor='#95a5a6', icone='folder'))
         return saida
 
     def _gravar_etiquetas(self):
@@ -1210,7 +1226,11 @@ class Arquivos(QObject):
     @Property('QVariantList', notify=mudou)
     def etiquetas(self):
         return [dict(nome=e['nome'], cor=e.get('cor', '#95a5a6'), icone=e.get('icone', 'folder'),
-                     caminho=self._pasta_etq(e['nome'])) for e in self._etq]
+                     caminho=self._pasta_etq(e['nome']), padrao=bool(e.get('padrao'))) for e in self._etq]
+
+    @Property('QVariantList', constant=True)
+    def coresEtiquetas(self):
+        return self.CORES_ETQ
 
     @Slot(str, str, str)
     def criarEtiqueta(self, nome, cor, icone):
@@ -1247,7 +1267,8 @@ class Arquivos(QObject):
             except OSError as e:
                 self.aviso.emit('Não consegui renomear a pasta: %s' % e.strerror)
         self._etq[indice] = dict(nome=novo, cor=cor or self._etq[indice].get('cor', '#95a5a6'),
-                                 icone=icone or self._etq[indice].get('icone', 'folder'))
+                                 icone=icone or self._etq[indice].get('icone', 'folder'),
+                                 padrao=bool(self._etq[indice].get('padrao')))
         self._gravar_etiquetas()
         self.mudou.emit()
         self.aviso.emit('Etiqueta atualizada: %s' % novo)
@@ -1256,10 +1277,22 @@ class Arquivos(QObject):
     def removerEtiqueta(self, indice):
         if not (0 <= indice < len(self._etq)):
             return
+        if self._etq[indice].get('padrao'):
+            self.aviso.emit('As etiquetas padrão não se apagam (pode mudar-lhes o nome e a cor)')
+            return
         nome = self._etq.pop(indice)['nome']
+        # a pasta da etiqueta só tem atalhos para os ficheiros etiquetados: sai também (os ficheiros ficam)
+        pasta = self._pasta_etq(nome)
+        try:
+            if os.path.isdir(pasta) and all(os.path.islink(os.path.join(pasta, n)) for n in os.listdir(pasta)):
+                for n in os.listdir(pasta):
+                    os.unlink(os.path.join(pasta, n))
+                os.rmdir(pasta)
+        except OSError:
+            pass
         self._gravar_etiquetas()
         self.mudou.emit()
-        self.aviso.emit('Etiqueta removida da lista: %s (a pasta ficou)' % nome)
+        self.aviso.emit('Etiqueta apagada: %s (os ficheiros ficaram)' % nome)
 
     # ---- etiquetar ficheiros e pastas -----------------------------------------
     def _link_etq(self, nome_etq, caminho):
@@ -2582,7 +2615,8 @@ class Arquivos(QObject):
             cor = (e.get('cor') or '#95a5a6').lstrip('#')
             nav.append(dict(nome=e['nome'], caminho=self._pasta_etq(e['nome']),
                             icone='etq:%s:%s' % (cor, e.get('icone') or 'folder'), nivel=0,
-                            etiqueta=True, etqIndice=i))
+                            etiqueta=True, etqIndice=i, padrao=bool(e.get('padrao'))))
+        nav.append(dict(nome='Nova etiqueta…', acao='novaEtiqueta', icone='list-add', nivel=0))
         nav.append(dict(separador=True))
         nav.append(dict(nome='Este computador', caminho='carinae:computador', icone='win:computador', nivel=0,
                         grupo='computador'))
