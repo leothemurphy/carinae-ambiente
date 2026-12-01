@@ -9,23 +9,37 @@ useradd -m -u 1001 leo 2>/dev/null || true
 echo "UUID=raiz / ext4 defaults 0 1" > $T/fstab
 falhas=0
 ok() { if eval "$2"; then echo "  ok   $1"; else echo "  FALHA $1"; falhas=$((falhas+1)); fi; }
-truncate -s 2G $T/a.img $T/b.img $T/c.img
+truncate -s 2G $T/a.img $T/b.img $T/c.img $T/l.img $T/k.img
 A=$(losetup -f --show $T/a.img); B=$(losetup -f --show $T/b.img); C=$(losetup -f --show $T/c.img)
+L=$(losetup -f --show $T/l.img); K=$(losetup -f --show $T/k.img)
 mkfs.ext4 -q -L DADOS $A; mkfs.vfat -n PEN $B >/dev/null; mkfs.ntfs -Q -F -L WIN $C >/dev/null
 # o disco A já tem ficheiros da pessoa: têm de continuar lá, intactos
 mkdir -p $T/m && mount $A $T/m && echo "meu ficheiro" > $T/m/antigo.txt && umount $T/m
 # o C finge ser um Windows (Windows/System32): não se pode juntar
 mount $C $T/m && mkdir -p $T/m/Windows/System32 && umount $T/m
+# L finge ser um Linux instalado em btrfs (como o Fedora: subvolume "root"); K finge ser o /boot de outro sistema
+mkfs.ext4 -q -L fedora $L && mount $L $T/m && mkdir -p $T/m/root/etc && echo 'NAME=Fedora' > $T/m/root/etc/os-release && umount $T/m
+mkfs.ext4 -q -L boot $K && mount $K $T/m && touch $T/m/vmlinuz-6.1 && mkdir $T/m/grub2 && umount $T/m
 udevadm settle
 echo "== listar"
 out=$($J listar); echo "$out" | python3 -c 'import json,sys; [print("  ", p["nome"], p["fs"], p["etiqueta"], "pode" if p["pode"] else "NÃO: "+p["motivo"]) for p in json.load(sys.stdin) if p["nome"].startswith("loop")]'
 ok "o disco do sistema não se pode usar" "echo '$out' | python3 -c 'import json,sys; d=[p for p in json.load(sys.stdin) if p[\"montada\"]==\"/\"]; sys.exit(0 if all(not p[\"pode\"] for p in d) else 1)'"
+ok "recusa um disco com Linux instalado" '$J criar X $(basename $A) $(basename $L) 2>&1 | grep -q "sistema Linux"'
+ok "recusa o arranque de outro sistema" '$J criar X $(basename $A) $(basename $K) 2>&1 | grep -q "arranque de outro sistema"'
+echo "== uma falha a meio: tudo volta a ficar como estava"
+cp $T/fstab $T/fstab.antes-teste
+printf '#!/bin/sh\necho "falha de propósito" >&2\nexit 1\n' > $T/mergerfs-falha; chmod +x $T/mergerfs-falha
+CARINAEOS_JUNTAR_MERGERFS=$T/mergerfs-falha $J criar "Falha" $(basename $A) $(basename $B) 2>&1 | tail -1
+ok "o fstab ficou como estava" 'cmp -s $T/fstab $T/fstab.antes-teste'
+ok "não ficou nenhuma partição montada" '! findmnt -rn | grep -q "$T/discos"'
+ok "não ficou nenhum disco junto registado" '! grep -q Falha $T/juntos.json 2>/dev/null'
 echo "== criar"
 $J criar "Arquivo" $(basename $A) $(basename $B) $(basename $C) | tail -2
 ok "recusa juntar uma partição com o Windows" '! [ -s $T/juntos.json ] || ! grep -q Arquivo $T/juntos.json'
 $J criar "Arquivo" $(basename $A) $(basename $B) | tail -3
 ok "o disco junto está montado" 'mountpoint -q $T/juntos/Arquivo'
 ok "as linhas no fstab (com a marca)" 'grep -q "fuse.mergerfs" $T/fstab && grep -c "# CarinaeOS Juntar discos: Arquivo" $T/fstab | grep -q 3'
+ok "o registo dos discos juntos é legível por todos" '[ "$(stat -c %a $T/juntos.json)" = 644 ]'
 ok "guardou uma cópia do fstab" 'ls $T/fstab.antes-juntar-* >/dev/null'
 ok "o fstab antigo ficou como estava" 'head -1 $T/fstab | grep -q "UUID=raiz"'
 echo "ola" > $T/juntos/Arquivo/novo.txt; mkdir -p $T/juntos/Arquivo/Fotos; echo x > $T/juntos/Arquivo/Fotos/f.jpg
@@ -44,5 +58,5 @@ ok "o fstab voltou ao que era" '[ "$(cat $T/fstab)" = "UUID=raiz / ext4 defaults
 mount $A $T/m
 ok "os ficheiros continuam nas partições" 'grep -q "meu ficheiro" $T/m/antigo.txt && ls $T/m/CarinaeOS-Juntos >/dev/null'
 umount $T/m
-losetup -d $A $B $C
+losetup -d $A $B $C $L $K
 echo "FALHAS: $falhas"; exit $falhas

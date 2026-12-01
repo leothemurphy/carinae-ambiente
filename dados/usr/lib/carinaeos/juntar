@@ -31,6 +31,11 @@ PASTA = 'CarinaeOS-Juntos'
 MARCA = '# CarinaeOS Juntar discos'
 TESTE = os.environ.get('CARINAEOS_JUNTAR_TESTE') == '1'   # (no teste automático, discos virtuais "loop")
 ESP = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b'
+# tipos de partição que são do Windows (reservada, recuperação) — GPT e MBR
+TIPOS_WINDOWS = {'e3c9e316-0b5c-4db8-817d-f92df00215ae': 'É reservada do Windows',
+                 'de94bba4-06d1-4d40-a16a-bfd50179d6ac': 'É a recuperação do Windows',
+                 '0x27': 'É a recuperação do Windows'}
+MERGERFS = os.environ.get('CARINAEOS_JUNTAR_MERGERFS', 'mergerfs')
 FS_OK = ('ext4', 'ext3', 'ext2', 'btrfs', 'xfs', 'f2fs', 'ntfs', 'ntfs3', 'exfat', 'vfat')
 
 
@@ -60,10 +65,18 @@ def ler_conf():
 
 
 def gravar_conf(lista):
-    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    d = os.path.dirname(CONF)
+    os.makedirs(d, exist_ok=True)
     with open(CONF + '.novo', 'w', encoding='utf-8') as f:
         json.dump(lista, f, ensure_ascii=False, indent=1)
+    # legível por todos: a janela e o Documentos (que correm como a pessoa) precisam de o ler
+    os.chmod(CONF + '.novo', 0o644)
     os.replace(CONF + '.novo', CONF)
+    try:
+        if os.stat(d).st_mode & 0o005 != 0o005:
+            os.chmod(d, 0o755)
+    except OSError:
+        pass
 
 
 def particoes():
@@ -119,19 +132,45 @@ def disco_da_iso():
     return ''
 
 
-def tem_windows(dev):
-    """Uma partição NTFS com o Windows instalado (vê-se a pasta Windows/System32, montada só para ler)."""
-    pontos = montagens().get(dev)
-    if pontos:
-        return os.path.isdir(os.path.join(pontos[0][0], 'Windows', 'System32'))
+def _o_que_ha(raiz):
+    """O que está dentro de uma partição montada: o motivo para não a juntar, ou ''."""
+    def ha(*c):
+        return os.path.exists(os.path.join(raiz, *c))
+    if ha('Windows', 'System32'):
+        return 'Tem o Windows instalado'
+    if ha('Boot', 'BCD') or ha('bootmgr') or ha('EFI', 'Microsoft'):
+        return 'É do arranque do Windows'
+    if ha('Recovery', 'WindowsRE') or ha('Recovery', 'WindowsRE', 'Winre.wim'):
+        return 'É a recuperação do Windows'
+    # um Linux instalado (também dentro de subvolumes btrfs, como o Fedora e o Ubuntu fazem)
+    for sub in ('', 'root', '@', '@rootfs'):
+        if ha(sub, 'etc', 'os-release') or ha(sub, 'usr', 'lib', 'os-release'):
+            return 'Tem um sistema Linux instalado'
+    # o /boot de um sistema (o kernel, o GRUB)
+    try:
+        nomes = os.listdir(raiz)
+    except OSError:
+        nomes = []
+    if any(n.startswith(('vmlinuz', 'initrd', 'initramfs')) for n in nomes) or ha('grub') or ha('grub2') or ha('loader', 'entries'):
+        return 'É o arranque de outro sistema'
+    if ha('System', 'Library', 'CoreServices'):
+        return 'É do macOS'
+    return ''
+
+
+def inspecionar(dev):
+    """Espreita dentro da partição (montada só para ler, se for preciso). Devolve o motivo ou '';
+    None se não deu para ver (sem administrador e não montada): vê-se outra vez ao juntar, como root."""
+    for pt, _t in montagens().get(dev, []):
+        return _o_que_ha(pt)
     if os.geteuid() != 0:
-        return False      # sem administrador não dá para espreitar: volta a ver-se ao juntar (como root)
+        return None
     tmp = '/run/carinaeos-juntar-ver'
     os.makedirs(tmp, exist_ok=True)
     if correr(['mount', '-o', 'ro', dev, tmp]).returncode != 0:
-        return False
+        return ''
     try:
-        return os.path.isdir(os.path.join(tmp, 'Windows', 'System32'))
+        return _o_que_ha(tmp)
     finally:
         correr(['umount', tmp])
 
@@ -172,19 +211,27 @@ def listar():
             motivo = 'Não tem sistema de ficheiros (era preciso formatar)'
         elif fs not in FS_OK:
             motivo = 'Sistema de ficheiros não suportado (%s)' % fs
-        elif fs in ('ntfs', 'ntfs3') and tem_windows(dev):
-            motivo = 'Tem o Windows instalado'
+        elif TIPOS_WINDOWS.get((d.get('parttype') or '').lower()):
+            motivo = TIPOS_WINDOWS[(d.get('parttype') or '').lower()]
         elif any(p.startswith(BASE_JUNTOS) for p in pontos):
             motivo = 'É um disco junto'
         if not motivo and d.get('uuid') in em_uso:
             motivo = 'Já está no disco junto «%s»' % em_uso[d['uuid']]
+        verificar = False
+        if not motivo:
+            r = inspecionar(dev)
+            if r is None:
+                verificar = True          # (vê-se se tem algum sistema no momento de juntar)
+            else:
+                motivo = r
         externo = bool(disco and (disco.get('rm') or disco.get('tran') == 'usb'))
         saida.append(dict(
             dispositivo=dev, nome=os.path.basename(dev), etiqueta=d.get('label') or '', fs=fs,
             uuid=d.get('uuid') or '', bytes=int(d.get('size') or 0),
             livre=int(d.get('fsavail') or 0) if d.get('fsavail') else -1,
             disco=(disco or {}).get('model') or os.path.basename((disco or {}).get('name') or ''),
-            externo=externo, montada=pontos[0] if pontos else '', pode=not motivo, motivo=motivo))
+            externo=externo, montada=pontos[0] if pontos else '', pode=not motivo, motivo=motivo,
+            verificar=verificar))
     return saida
 
 
@@ -231,7 +278,7 @@ def criar(nome, parts):
         raise SystemExit('@erro Já existe um disco junto com esse nome.')
     if len(parts) < 2:
         raise SystemExit('@erro Escolha pelo menos duas partições.')
-    if not shutil.which('mergerfs'):
+    if not shutil.which(MERGERFS):
         raise SystemExit('@erro Falta o MergerFS (sudo apt install mergerfs).')
     dono = int(os.environ.get('PKEXEC_UID') or os.environ.get('SUDO_UID') or 1000)
     try:
@@ -252,6 +299,33 @@ def criar(nome, parts):
 
     linhas = fstab_linhas()
     novas, ramos, info = [], [], []
+    feito = dict(montadas=[], fstab=None, alvo=None)
+    try:
+        _juntar(nome, escolhidas, linhas, novas, ramos, info, dono, grupo, feito)
+    except SystemExit:
+        # algo falhou a meio: tudo volta a ficar como estava (fstab, montagens), e o erro segue para a janela
+        if feito['alvo'] and os.path.ismount(feito['alvo']):
+            correr(['umount', feito['alvo']])
+        if feito['alvo']:
+            try:
+                os.rmdir(feito['alvo'])
+            except OSError:
+                pass
+        for pt in reversed(feito['montadas']):
+            correr(['umount', pt])
+            try:
+                os.rmdir(pt)
+            except OSError:
+                pass
+        if feito['fstab']:
+            shutil.copy2(feito['fstab'], FSTAB)
+            if not TESTE:
+                correr(['systemctl', 'daemon-reload'])
+        reg('falhou «%s»: tudo reposto' % nome)
+        raise
+
+
+def _juntar(nome, escolhidas, linhas, novas, ramos, info, dono, grupo, feito):
     for p in escolhidas:
         print('@passo A preparar %s…' % p['nome'], flush=True)
         # a partição precisa de estar sempre montada no mesmo sítio: usa-se o do fstab, se já lá estiver
@@ -277,6 +351,8 @@ def criar(nome, parts):
             tipo, ops = opcoes_fs(p['fs'], dono, grupo)
             r = correr(['mount', '-t', tipo, '-o', ops.replace('nofail,', '').replace(',x-systemd.device-timeout=10s', ''),
                         p['dispositivo'], ponto])
+            if r.returncode == 0:
+                feito['montadas'].append(ponto)
             if r.returncode != 0:
                 msg = r.stderr.strip()
                 if p['fs'] in ('ntfs', 'ntfs3'):
@@ -295,6 +371,7 @@ def criar(nome, parts):
 
     alvo = os.path.join(BASE_JUNTOS, nome)
     os.makedirs(alvo, exist_ok=True)
+    feito['alvo'] = alvo
     ops = ('defaults,allow_other,cache.files=off,category.create=mfs,moveonenospc=true,'
            'minfreespace=%s,fsname=carinaeos-juntos,nofail') % os.environ.get('CARINAEOS_JUNTAR_RESERVA', '1G')
     novas.append('%s %s fuse.mergerfs %s 0 0  %s: %s' % (':'.join(r.replace(' ', '\\040') for r in ramos),
@@ -305,11 +382,11 @@ def criar(nome, parts):
         conteudo, marca = n.split('  ' + MARCA)
         linhas_fstab += [MARCA + marca, conteudo]
     copia = fstab_gravar(linhas + linhas_fstab)
+    feito['fstab'] = copia
     print('@passo A juntar…', flush=True)
-    r = correr(['mergerfs', '-o', ops.replace(',nofail', ''), ':'.join(ramos), alvo])
+    r = correr([MERGERFS, '-o', ops.replace(',nofail', ''), ':'.join(ramos), alvo])
     if r.returncode != 0:
-        fstab_gravar(linhas)          # volta atrás
-        raise SystemExit('@erro O MergerFS não conseguiu juntar: %s' % r.stderr.strip())
+        raise SystemExit('@erro O MergerFS não conseguiu juntar: %s' % (r.stderr.strip() or 'erro %d' % r.returncode))
     try:
         os.chown(alvo, dono, grupo)
     except OSError:
