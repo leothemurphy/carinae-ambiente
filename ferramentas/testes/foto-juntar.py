@@ -25,6 +25,7 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 from PySide6.QtCore import QTimer, QBuffer, QIODevice
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtQuick import QQuickWindow  # (para o rootObjects vir como QQuickWindow)
 
 fotos = []
 
