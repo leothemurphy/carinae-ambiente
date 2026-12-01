@@ -1,0 +1,41 @@
+name: Dock (cor, opacidade e vidro)
+on:
+  push:
+    paths:
+      - dados/usr/local/share/carinaeos/shell/dock/Dock.qml
+      - dados/usr/local/share/carinaeos-wl/shell/dock/Dock.qml
+      - dados/usr/share/carinaeos/configuracoes/**
+      - ferramentas/testes/foto-conf-dock.py
+      - .github/workflows/dock.yml
+  workflow_dispatch:
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pacotes
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick \
+            python3-pyside6.qtquickcontrols2 python3-pyside6.qtnetwork python3-pyside6.qtsvg python3-pyside6.qtwidgets \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+            qml6-module-qtcore qml6-module-qtquick-effects qt6-svg-plugins fonts-inter qt6-declarative-dev-tools >/dev/null
+          cp -a dados/usr/local/share/carinaeos /usr/local/share/
+          mkdir -p /usr/share/carinaeos && cp -a dados/usr/share/carinaeos/comum dados/usr/share/carinaeos/configuracoes /usr/share/carinaeos/
+      - name: A Dock (X11 e Wayland) lê-se sem erros de escrita
+        run: |
+          F=$(ls /usr/lib/qt6/bin/qmlformat /usr/lib/*/qt6/bin/qmlformat 2>/dev/null | head -1)
+          for d in dados/usr/local/share/carinaeos/shell/dock/Dock.qml dados/usr/local/share/carinaeos-wl/shell/dock/Dock.qml dados/usr/share/carinaeos/configuracoes/Main.qml; do
+            $F "$d" > /dev/null && echo "  ok   $d" || { echo "  FALHA $d"; exit 1; }
+          done
+      - name: Configurações › Dock › Cor e vidro
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          r=0; timeout 60 python3 ferramentas/testes/foto-conf-dock.py dados/usr/share/carinaeos/configuracoes/configuracoes.py 2> erros.txt || r=$?
+          grep -E "Main.qml:[0-9]+" erros.txt | head -30 || true
+          tail -5 erros.txt
+          ! grep -E "configuracoes/Main.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" erros.txt
+          exit $r
