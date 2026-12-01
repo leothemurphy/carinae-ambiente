@@ -24,6 +24,8 @@ udevadm settle
 echo "== listar"
 out=$($J listar); echo "$out" | python3 -c 'import json,sys; [print("  ", p["nome"], p["fs"], p["etiqueta"], "pode" if p["pode"] else "NÃO: "+p["motivo"]) for p in json.load(sys.stdin) if p["nome"].startswith("loop")]'
 ok "o disco do sistema não se pode usar" "echo '$out' | python3 -c 'import json,sys; d=[p for p in json.load(sys.stdin) if p[\"montada\"]==\"/\"]; sys.exit(0 if all(not p[\"pode\"] for p in d) else 1)'"
+ok "a lista já põe de fora o Linux, o arranque e o Windows" "echo '$out' | python3 -c 'import json,sys; d={p[\"nome\"]:p for p in json.load(sys.stdin)}; sys.exit(0 if not any(d[n][\"pode\"] for n in (\"$(basename $L)\",\"$(basename $K)\",\"$(basename $C)\")) and d[\"$(basename $A)\"][\"pode\"] and d[\"$(basename $B)\"][\"pode\"] else 1)'"
+ok "ao ver, não ficou nada montado" '! findmnt -rn | grep -q carinaeos-juntar-ver && [ -z "$(ls /run/carinaeos-juntar-ver 2>/dev/null)" ]'
 ok "recusa um disco com Linux instalado" '$J criar X $(basename $A) $(basename $L) 2>&1 | grep -q "sistema Linux"'
 ok "recusa o arranque de outro sistema" '$J criar X $(basename $A) $(basename $K) 2>&1 | grep -q "arranque de outro sistema"'
 echo "== uma falha a meio: tudo volta a ficar como estava"

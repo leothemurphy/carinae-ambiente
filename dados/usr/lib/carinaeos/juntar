@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 FSTAB = os.environ.get('CARINAEOS_FSTAB', '/etc/fstab')
@@ -165,14 +166,21 @@ def inspecionar(dev):
         return _o_que_ha(pt)
     if os.geteuid() != 0:
         return None
-    tmp = '/run/carinaeos-juntar-ver'
-    os.makedirs(tmp, exist_ok=True)
-    if correr(['mount', '-o', 'ro', dev, tmp]).returncode != 0:
-        return ''
+    os.makedirs('/run/carinaeos-juntar-ver', exist_ok=True)
+    tmp = tempfile.mkdtemp(dir='/run/carinaeos-juntar-ver')
     try:
-        return _o_que_ha(tmp)
+        # só para ler, sem correr nada de lá; se nem assim abre (ex.: Windows hibernado), fica de fora
+        if correr(['mount', '-o', 'ro,nosuid,nodev,noexec', dev, tmp]).returncode != 0:
+            return 'Não deu para abrir e ver o que tem'
+        try:
+            return _o_que_ha(tmp)
+        finally:
+            correr(['umount', tmp])
     finally:
-        correr(['umount', tmp])
+        try:
+            os.rmdir(tmp)
+        except OSError:
+            pass
 
 
 def usadas():

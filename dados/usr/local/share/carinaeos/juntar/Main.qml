@@ -70,7 +70,7 @@ ApplicationWindow {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.texto2
                 text: janela.ecra === "lista"
                       ? "Várias partições aparecem como um só disco no Documentos. Nada é formatado e cada ficheiro fica inteiro numa das partições: se um disco avariar, os outros continuam legíveis."
-                      : "Escolha as partições. Em cada uma é criada só a pasta «CarinaeOS-Juntos» — o que já lá está não é tocado. As que têm sistemas (CarinaeOS, Windows, macOS) não se podem escolher."
+                      : "Escolha as partições. Em cada uma é criada só a pasta «CarinaeOS-Juntos» — o que já lá está não é tocado. Só aparecem as que se podem juntar: as que têm sistemas (CarinaeOS, Windows, Linux, macOS) ficam de fora."
             }
         }
 
@@ -146,13 +146,18 @@ ApplicationWindow {
                                 color: modelData.pode ? c.texto2 : c.perigo; elide: Text.ElideRight; Layout.fillWidth: true
                                 text: modelData.pode
                                       ? (modelData.nome + " · " + modelData.fs.toUpperCase() + " · " + (modelData.disco || "") + (modelData.externo ? " · disco externo (USB)" : "")
-                                         + (modelData.verificar ? " · se tiver um sistema instalado, é recusada ao juntar" : ""))
+                                         )
                                       : (modelData.nome + " · " + modelData.motivo)
                             }
                         }
                     }
                     MouseArea { anchors.fill: parent; enabled: modelData.pode; cursorShape: Qt.PointingHandCursor; onClicked: janela.alternar(modelData.nome) }
                 }
+            }
+            Text {
+                visible: !juntar.ocupado && juntar.partes.length === 0
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.texto2
+                text: "Não há partições livres para juntar (as que têm sistemas ou já estão num disco junto ficam de fora)."
             }
             Text {
                 visible: janela.temExternos; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: c.aviso

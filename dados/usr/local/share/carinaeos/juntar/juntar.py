@@ -11,6 +11,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 MOTOR = os.environ.get('CARINAEOS_JUNTAR') or '/usr/lib/carinaeos/juntar'
+VER = '/usr/lib/carinaeos/juntar-ver'
 
 
 def legivel(n):
@@ -30,7 +31,16 @@ class Juntar(QObject):
         self._passo, self._erro, self._ocupado = '', '', False
 
     def _ler(self, acao):
-        """O que o motor diz; se ele falhar, o erro aparece na janela (em vez de uma lista vazia)."""
+        """O que o motor diz; se ele falhar, o erro aparece na janela (em vez de uma lista vazia).
+        A lista lê-se pela ajuda de administrador (só leitura, sem senha): assim vê-se dentro de todas
+        as partições e as que têm sistemas nem chegam a aparecer."""
+        if acao == 'listar' and not os.environ.get('CARINAEOS_JUNTAR') and os.path.exists(VER):
+            try:
+                r = subprocess.run(['pkexec', VER], capture_output=True, text=True, timeout=120)
+                if r.returncode == 0:
+                    return json.loads(r.stdout or '[]')
+            except (subprocess.SubprocessError, OSError, ValueError):
+                pass
         try:
             r = subprocess.run([sys.executable, MOTOR, acao], capture_output=True, text=True, timeout=60)
         except (subprocess.SubprocessError, OSError) as e:
@@ -46,7 +56,11 @@ class Juntar(QObject):
     @Slot()
     def atualizar(self):
         self._erro = ''
-        parts = self._ler('listar')
+        self._recarregar()
+
+    def _recarregar(self):
+        # só aparecem as partições que se podem mesmo juntar (as outras ficam de fora, sem avisos)
+        parts = [p for p in self._ler('listar') if p.get('pode') and not p.get('verificar')]
         for p in parts:
             p['tamanho'] = legivel(p['bytes'])
             p['livreTexto'] = legivel(p['livre']) + ' livres' if p.get('livre', -1) >= 0 else ''
@@ -77,7 +91,7 @@ class Juntar(QObject):
                 linha = [x for x in err.splitlines() if x.startswith('@erro ')]
                 self._erro = linha[-1][6:] if linha else (err.splitlines()[-1] if err else 'Não foi possível (cancelado?).')
             self._ocupado, self._passo = False, ''
-            self.atualizar()
+            self._recarregar()            # (sem apagar o erro: tem de ficar à vista)
             fim(codigo == 0)
         p.readyReadStandardOutput.connect(ler)
         p.finished.connect(acabou)
