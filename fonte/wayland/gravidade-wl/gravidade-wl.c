@@ -185,6 +185,9 @@ struct servidor {
     bool backend_morto;                /* o backend acabou sozinho (ex.: fechou-se a janela de teste) */
     struct wl_listener pedido_cursor;
     struct wl_listener pedido_selecao;
+    /* arrastar e largar entre programas (ficheiros do Documentos para outra pasta ou outro programa…) */
+    struct wl_listener pedido_arrastar, comecar_arrastar, fim_arrastar;
+    struct wlr_scene_tree *icone_arrasto;
     struct wl_list teclados;
     struct wl_list ratos;              /* struct rato: os ponteiros (para lhes aplicar as escolhas) */
     enum modo_cursor modo;
@@ -1561,6 +1564,43 @@ static void pedido_selecao(struct wl_listener *l, void *data) {
     wlr_seat_set_selection(s->seat, ev->source, ev->serial);
 }
 
+/* ---- arrastar e largar ------------------------------------------------------------------------------
+   Sem isto o pedido de arrastar de uma app ficava sem resposta: no Wayland não dava para arrastar ficheiros
+   (nem texto, nem abas) de lado nenhum para lado nenhum. */
+static void pedido_arrastar(struct wl_listener *l, void *data) {
+    struct servidor *s = wl_container_of(l, s, pedido_arrastar);
+    struct wlr_seat_request_start_drag_event *ev = data;
+    if (wlr_seat_validate_pointer_grab_serial(s->seat, ev->origin, ev->serial)) {
+        wlr_seat_start_pointer_drag(s->seat, ev->drag, ev->serial);
+        return;
+    }
+    /* (um arrastar que começa sem o botão premido sobre a app: não) */
+    wlr_data_source_destroy(ev->drag->source);
+}
+
+static void fim_arrastar(struct wl_listener *l, void *data) {
+    (void)data;
+    struct servidor *s = wl_container_of(l, s, fim_arrastar);
+    wl_list_remove(&s->fim_arrastar.link);
+    wl_list_init(&s->fim_arrastar.link);
+    s->icone_arrasto = NULL;           /* a árvore do ícone desaparece com o ícone */
+}
+
+static void comecar_arrastar(struct wl_listener *l, void *data) {
+    struct servidor *s = wl_container_of(l, s, comecar_arrastar);
+    struct wlr_drag *drag = data;
+    wl_list_remove(&s->fim_arrastar.link);
+    s->fim_arrastar.notify = fim_arrastar;
+    wl_signal_add(&drag->events.destroy, &s->fim_arrastar);
+    s->icone_arrasto = NULL;
+    if (drag->icon) {
+        /* o ícone que acompanha o rato (o do Documentos diz quantos ficheiros vão) */
+        s->icone_arrasto = wlr_scene_drag_icon_create(s->camada_menus, drag->icon);
+        if (s->icone_arrasto)
+            wlr_scene_node_set_position(&s->icone_arrasto->node, (int)s->cursor->x, (int)s->cursor->y);
+    }
+}
+
 /* ---- rato ------------------------------------------------------------------------------------- */
 /* a janela debaixo do ponto. *sup = superfície da app (NULL se for a nossa moldura) */
 static struct janela *janela_em(struct servidor *s, double lx, double ly, struct wlr_surface **sup, double *sx, double *sy) {
@@ -1767,6 +1807,8 @@ static void apagar_hover(struct servidor *s) {
 }
 
 static void movimento(struct servidor *s, uint32_t tempo) {
+    if (s->icone_arrasto)
+        wlr_scene_node_set_position(&s->icone_arrasto->node, (int)s->cursor->x, (int)s->cursor->y);
     if (s->modo == CURSOR_MOVER) { mover(s); return; }
     if (s->modo == CURSOR_REDIMENSIONAR) { redimensionar(s); return; }
     double sx, sy;
@@ -4137,6 +4179,11 @@ int main(int argc, char **argv) {
     wl_signal_add(&s.seat->events.request_set_cursor, &s.pedido_cursor);
     s.pedido_selecao.notify = pedido_selecao;
     wl_signal_add(&s.seat->events.request_set_selection, &s.pedido_selecao);
+    s.pedido_arrastar.notify = pedido_arrastar;
+    wl_signal_add(&s.seat->events.request_start_drag, &s.pedido_arrastar);
+    s.comecar_arrastar.notify = comecar_arrastar;
+    wl_signal_add(&s.seat->events.start_drag, &s.comecar_arrastar);
+    wl_list_init(&s.fim_arrastar.link);
 
     /* acesso remoto pelo wayvnc (só ele vê estes três: filtro_globais) */
     struct wlr_screencopy_manager_v1 *copia = wlr_screencopy_manager_v1_create(s.display);
@@ -4228,6 +4275,9 @@ int main(int argc, char **argv) {
     wl_list_remove(&s.cursor_frame.link);
     wl_list_remove(&s.pedido_cursor.link);
     wl_list_remove(&s.pedido_selecao.link);
+    wl_list_remove(&s.pedido_arrastar.link);
+    wl_list_remove(&s.comecar_arrastar.link);
+    wl_list_remove(&s.fim_arrastar.link);
     wl_list_remove(&s.novo_vteclado.link);
     wl_list_remove(&s.novo_vrato.link);
     if (!s.backend_morto) {
