@@ -6,7 +6,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QTimer, QBuffer, QIODevice, QPointF, QPoint, Qt
 from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtQuick import QQuickWindow  # noqa: F401
+from PySide6.QtQuick import QQuickWindow, QQuickItem  # noqa: F401
 
 faixa = os.path.abspath(sys.argv[1])
 d = tempfile.mkdtemp()
@@ -22,7 +22,6 @@ import QtQuick
 import QtQuick.Window
 Window {
     width: 1440; height: 900; visible: true; color: "#5b4a8a"
-    property alias fx: f
     QtObject {
         id: lpFalso
         property var itens: [%s]
@@ -32,7 +31,7 @@ Window {
         property bool visible: true
         function abrir(a) {} function alternarDock(a) {} function menuNaFaixa(a) {} function naDock(a) { return false } function toggle() {}
     }
-    Faixa { id: f; anchors.fill: parent; lp: lpFalso }
+    Faixa { id: f; objectName: "fx"; anchors.fill: parent; lp: lpFalso }
 }
 ''' % itens)
 os.symlink(faixa, os.path.join(d, 'Faixa.qml'))
@@ -44,7 +43,8 @@ motor.load(os.path.join(d, 'Main.qml'))
 if not motor.rootObjects():
     sys.exit(1)
 w = motor.rootObjects()[0]
-fx = w.property('fx')
+fx = w.findChild(QQuickItem, 'fx')
+assert fx is not None, 'sem a Faixa'
 falhas = 0
 
 
