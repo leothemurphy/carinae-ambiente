@@ -254,6 +254,7 @@ struct monitor {
     struct wlr_output *wlr_output;
     bool desligado;                    /* desligado nas Telas (a energia não o volta a acender) */
     bool gama_pendente;                /* a gama nova vai no próximo desenho (sem "Device or resource busy") */
+    struct wl_event_source *repetir;   /* a placa recusou a imagem: tentar outra vez daqui a pouco (não já) */
     struct wl_listener frame;
     struct wl_listener pedido_estado;
     struct wl_listener destruir;
@@ -331,6 +332,7 @@ struct sup_shell {
 };
 
 struct popup {
+    struct servidor *s;
     struct wlr_xdg_popup *xdg_popup;
     struct wl_listener commit;
     struct wl_listener destruir;
@@ -364,6 +366,7 @@ static void tarefas_fechar(struct janela *j);
 static void tarefas_texto(struct janela *j);
 static void ligar_shell(struct janela *j, struct sup_shell *ss);
 static void caixa_util(struct servidor *s, struct wlr_box *m);
+static void menu_x_dentro_do_ecra(struct janela *j);
 static void reaplicar_reservas(struct servidor *s);
 static void mudar_area(struct servidor *s, uint32_t n, bool focar_primeira);
 static void tarefas_area(struct janela *j);
@@ -1998,6 +2001,15 @@ static bool gama_no_estado(struct servidor *s, struct wlr_output *o, struct wlr_
 }
 
 /* ---- monitores -------------------------------------------------------------------------------- */
+/* a placa recusou uma imagem: pedir outra daqui a 8 ms. Pedir logo (como antes) fazia um ciclo sem pausa —
+   centenas de "Atomic commit failed: Device or resource busy" no mesmo milissegundo, a gastar processador —
+   até o outro monitor acabar a troca dele. */
+static int monitor_repetir(void *dados) {
+    struct monitor *m = dados;
+    wlr_output_schedule_frame(m->wlr_output);
+    return 0;
+}
+
 static void monitor_frame(struct wl_listener *l, void *data) {
     (void)data;
     struct monitor *m = wl_container_of(l, m, frame);
@@ -2010,13 +2022,13 @@ static void monitor_frame(struct wl_listener *l, void *data) {
         if (wlr_scene_output_build_state(so, &st, NULL) && wlr_output_commit_state(m->wlr_output, &st))
             m->gama_pendente = false;
         else
-            wlr_output_schedule_frame(m->wlr_output);   /* tenta outra vez no próximo */
+            wl_event_source_timer_update(m->repetir, 8);   /* tenta outra vez daqui a pouco */
         wlr_output_state_finish(&st);
     } else if (!wlr_scene_output_commit(so, NULL)) {
         /* a placa recusou esta imagem (Intel com dois monitores: "Atomic commit failed: Device or resource busy",
            porque o outro monitor ainda estava a trocar a dele). Sem pedir outra, este monitor ficava parado até
-           alguma coisa mexer — e as janelas dele (o ElegooSlicer) paravam à espera. Tenta no próximo. */
-        wlr_output_schedule_frame(m->wlr_output);
+           alguma coisa mexer — e as janelas dele (o ElegooSlicer) paravam à espera. Tenta daqui a 8 ms. */
+        wl_event_source_timer_update(m->repetir, 8);
     }
     struct timespec agora;
     clock_gettime(CLOCK_MONOTONIC, &agora);
@@ -2033,6 +2045,7 @@ static void monitor_destruir(struct wl_listener *l, void *data) {
     (void)data;
     struct monitor *m = wl_container_of(l, m, destruir);
     struct servidor *s = m->s;
+    if (m->repetir) wl_event_source_remove(m->repetir);
     wl_list_remove(&m->frame.link);
     wl_list_remove(&m->pedido_estado.link);
     wl_list_remove(&m->destruir.link);
@@ -2080,6 +2093,7 @@ static void novo_monitor(struct wl_listener *l, void *data) {
     struct monitor *m = calloc(1, sizeof(*m));
     m->s = s;
     m->wlr_output = o;
+    m->repetir = wl_event_loop_add_timer(wl_display_get_event_loop(s->display), monitor_repetir, m);
     m->frame.notify = monitor_frame;
     wl_signal_add(&o->events.frame, &m->frame);
     m->pedido_estado.notify = monitor_pedido_estado;
@@ -2176,6 +2190,7 @@ static void janela_map(struct wl_listener *l, void *data) {
         /* menus e dicas das apps X11: onde a app pediu, por cima de tudo, sem moldura */
         wlr_scene_node_set_enabled(&j->arvore->node, true);
         colocar(j, j->xs->x, j->xs->y);
+        menu_x_dentro_do_ecra(j);
         wlr_scene_node_raise_to_top(&j->arvore->node);
 #if WLR_VERSION_MAJOR == 0 && WLR_VERSION_MINOR < 18
         if (wlr_xwayland_or_surface_wants_focus(j->xs)) dar_teclado(s, j->xs->surface);
@@ -2452,10 +2467,36 @@ static void nova_janela(struct wl_listener *l, void *data) {
         if (ss->superficie == xdg->base->surface && !ss->janela) { ligar_shell(j, ss); break; }
 }
 
+/* os menus (botão direito, listas) cabem no ecrã: se não cabem para baixo abrem para cima, se não cabem à
+   direita abrem para a esquerda (o pedido da própria app diz como pode ser virado ou encostado).
+   A caixa é a área útil do monitor (sem a Dock nem a barra), nas coordenadas da janela-mãe. */
+static void popup_dentro_do_ecra(struct popup *p) {
+    struct wlr_xdg_surface *b = p->xdg_popup->base;
+    while (b && b->role == WLR_XDG_SURFACE_ROLE_POPUP && b->popup && b->popup->parent)
+        b = wlr_xdg_surface_try_from_wlr_surface(b->popup->parent);
+    if (!b || b->role != WLR_XDG_SURFACE_ROLE_TOPLEVEL || !b->toplevel) return;
+    struct janela *j;
+    wl_list_for_each(j, &p->s->todas, link_todas) {
+        if (j->xdg != b->toplevel) continue;
+        struct wlr_box m;
+        if (!caixa_monitor_janela(j, &m)) return;
+        if (!j->shell) caixa_util(j->s, &m);
+        const struct wlr_box g = geometria(j);
+        /* a origem da superfície da janela no ecrã: o canto do conteúdo menos o deslocamento da geometria */
+        const int ox = j->x - g.x, oy = j->y - g.y;
+        struct wlr_box caixa = { m.x - ox, m.y - oy, m.width, m.height };
+        wlr_xdg_popup_unconstrain_from_box(p->xdg_popup, &caixa);
+        return;
+    }
+}
+
 static void popup_commit(struct wl_listener *l, void *data) {
     (void)data;
     struct popup *p = wl_container_of(l, p, commit);
-    if (p->xdg_popup->base->initial_commit) wlr_xdg_surface_schedule_configure(p->xdg_popup->base);
+    if (p->xdg_popup->base->initial_commit) {
+        popup_dentro_do_ecra(p);
+        wlr_xdg_surface_schedule_configure(p->xdg_popup->base);
+    }
 }
 
 static void popup_destruir(struct wl_listener *l, void *data) {
@@ -2467,9 +2508,10 @@ static void popup_destruir(struct wl_listener *l, void *data) {
 }
 
 static void novo_popup(struct wl_listener *l, void *data) {
-    (void)l;
+    struct servidor *s = wl_container_of(l, s, novo_popup);
     struct wlr_xdg_popup *xp = data;
     struct popup *p = calloc(1, sizeof(*p));
+    p->s = s;
     p->xdg_popup = xp;
     struct wlr_xdg_surface *pai = wlr_xdg_surface_try_from_wlr_surface(xp->parent);
     if (!pai || !pai->data) { free(p); return; }
@@ -2651,6 +2693,29 @@ static void caixa_util(struct servidor *s, struct wlr_box *m) {
     if (baixo - cima < 100) return;     /* reservas sem sentido: ignora */
     m->y = cima;
     m->height = baixo - cima;
+}
+
+/* menus das apps X11 (abertos pela própria app): se passam da área útil (a Dock tapa-os, ou saem do ecrã),
+   abrem para cima / para a esquerda a partir do ponto onde a app os pôs, e a app fica a saber onde estão */
+static void menu_x_dentro_do_ecra(struct janela *j) {
+    struct wlr_box m;
+    if (!j->xs || !caixa_monitor_janela(j, &m)) return;
+    caixa_util(j->s, &m);
+    const int w = j->xs->width, h = j->xs->height;
+    if (w <= 0 || h <= 0) return;
+    int x = j->x, y = j->y;
+    if (y + h > m.y + m.height) {
+        y = y - h;                                   /* abrir para cima do ponto */
+        if (y < m.y) y = m.y + m.height - h;         /* não cabe: encosta em baixo da área útil */
+        if (y < m.y) y = m.y;
+    }
+    if (x + w > m.x + m.width) {
+        x = m.x + m.width - w;
+        if (x < m.x) x = m.x;
+    }
+    if (x == j->x && y == j->y) return;
+    colocar(j, x, y);
+    wlr_xwayland_surface_configure(j->xs, x, y, w, h);
 }
 
 /* um painel apareceu, mudou ou saiu: as janelas maximizadas e encaixadas voltam a caber */
