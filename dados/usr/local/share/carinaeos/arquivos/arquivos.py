@@ -1159,9 +1159,11 @@ class Arquivos(QObject):
         self._vigia.addPaths(caminhos)
 
     def _mudouNoDisco(self, espera):
-        # junta as mudanças seguidas numa só leitura; um ficheiro a crescer só relê a cada 1,5 s
-        if not self._vigia_relogio.isActive():
-            self._vigia_relogio.start(espera)
+        # junta as mudanças seguidas numa só leitura; um ficheiro a crescer só relê a cada 1,5 s, mas um
+        # ficheiro que aparece, sai ou muda de nome (a pasta mudou) não fica à espera desse 1,5 s
+        r = self._vigia_relogio
+        if not r.isActive() or r.remainingTime() > espera:
+            r.start(espera)
 
     def _recarregarSozinho(self):
         if self._caminho.startswith('carinae:'):
