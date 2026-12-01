@@ -1,7 +1,7 @@
 /*
     CarinaeOS — a faixa do lançador: um painel à direita do ecrã com
       · a pesquisa;
-      · "Recentes": o último aplicativo instalado (com a marca "Novo", até ser aberto) e os usados há pouco;
+      · "Recentes": o último aplicativo instalado (com a marca "Novo", até ser aberto) e os abertos há pouco (pela hora);
       · todos os aplicativos numa grelha de ícones grandes, pela ordem que a pessoa escolher;
       · grupos (um ícone com vários dentro), que se abrem num cartão pequeno.
     Organizar: botão ao lado da pesquisa (ou carregar e segurar um ícone). Arrastar muda a ordem; largar um
@@ -66,6 +66,24 @@ Item {
     readonly property int colunas: fx.maximizado ? Math.max(4, Math.floor((painel.width - 2 * pad - Math.round(12 * u)) / Math.round(112 * u))) : 4
     readonly property int celW: Math.max(40, Math.floor((painel.width - 2 * pad - Math.round(12 * u)) / fx.colunas))   // fica espaço para a barra de rolar
     readonly property int celH: Math.round(tam + 42 * u)
+    // ecrã inteiro: quando não cabe tudo, as aplicações correm para o lado em páginas (pontos em baixo,
+    // setas do teclado, roda do rato, deslizar). Ao organizar volta a ser uma lista que rola (para arrastar à vontade).
+    readonly property bool emPaginas: fx.maximizado && !fx.organizar
+    property int pagina: 0
+    readonly property int linhasPag: Math.max(1, Math.floor(rolo.height / fx.celH))
+    readonly property int porPagina: fx.colunas * fx.linhasPag
+    readonly property int nPaginas: Math.max(1, Math.ceil(lista.count / Math.max(1, fx.porPagina)))
+    readonly property int folgaPag: Math.max(0, Math.floor((rolo.width - fx.colunas * fx.celW) / 2))
+    function irPagina(n: int): void {
+        n = Math.max(0, Math.min(fx.nPaginas - 1, n));
+        fx.pagina = n;
+        fx.esconderDica(fx.dicaDe);
+        animPagina.stop();
+        animPagina.to = n * rolo.width;
+        animPagina.start();
+    }
+    onNPaginasChanged: if (fx.pagina > fx.nPaginas - 1) fx.irPagina(fx.nPaginas - 1)
+    onEmPaginasChanged: { fx.pagina = 0; rolo.contentX = 0; rolo.contentY = 0; }
 
     // ---- dados ------------------------------------------------------------------------
     // Só se grava depois de ler o ficheiro. Antes, ao arrancar a sessão (ou ao recarregar a barra), os
@@ -96,7 +114,9 @@ Item {
     readonly property var recentes: {
         const r = [];
         if (fx.novo) r.push({ tipo: "a", id: "a:" + fx.novo.chave, app: fx.novo, novo: true });
-        for (const k of (fx.lp.usados || [])) {
+        // pela hora a que foram abertos (os "mais usados" só servem enquanto a hora ainda não chegou)
+        const h = (fx.lp.recentesHora && fx.lp.recentesHora.length > 0) ? fx.lp.recentesHora : (fx.lp.usados || []);
+        for (const k of h) {
             if (r.length >= fx.colunas) break;
             const a = fx.porChave[k];
             if (a && !(fx.novo && a.chave === fx.novo.chave)) r.push({ tipo: "a", id: "a:" + k, app: a, novo: false });
@@ -206,6 +226,8 @@ Item {
         fx.organizar = false;
         fx.grupoAberto = "";
         pesquisa.text = "";
+        fx.pagina = 0;
+        rolo.contentX = 0;
         pesquisa.forceActiveFocus();
         entrada.restart();
     }
@@ -724,7 +746,17 @@ Item {
                         font.pixelSize: Math.round(14 * fx.u)
                         background: Item {}
                         onAccepted: if (fx.resultados.length > 0) fx.abrirApp(fx.resultados[0].app)
-                        onTextChanged: if (text !== "") fx.grupoAberto = ""
+                        onTextChanged: { if (text !== "") fx.grupoAberto = ""; if (fx.emPaginas) { fx.pagina = 0; rolo.contentX = 0; } }
+                        // páginas: as setas (com a pesquisa vazia), Page Up/Down, Início/Fim
+                        Keys.onLeftPressed: (ev) => { if (fx.emPaginas && text === "" && fx.pagina > 0) fx.irPagina(fx.pagina - 1); else ev.accepted = false; }
+                        Keys.onRightPressed: (ev) => { if (fx.emPaginas && text === "" && fx.pagina < fx.nPaginas - 1) fx.irPagina(fx.pagina + 1); else ev.accepted = false; }
+                        Keys.onPressed: (ev) => {
+                            if (!fx.emPaginas) return;
+                            if (ev.key === Qt.Key_PageDown) { fx.irPagina(fx.pagina + 1); ev.accepted = true; }
+                            else if (ev.key === Qt.Key_PageUp) { fx.irPagina(fx.pagina - 1); ev.accepted = true; }
+                            else if (text === "" && ev.key === Qt.Key_Home) { fx.irPagina(0); ev.accepted = true; }
+                            else if (text === "" && ev.key === Qt.Key_End) { fx.irPagina(fx.nPaginas - 1); ev.accepted = true; }
+                        }
                     }
                 }
                 Rectangle {
@@ -826,15 +858,24 @@ Item {
                 id: rolo
                 objectName: "faixaRolo"
                 width: coluna.width
-                height: Math.max(0, coluna.height - y)
+                height: Math.max(0, coluna.height - y - (pontos.visible ? pontos.height + coluna.spacing : 0))
                 clip: true
-                contentWidth: width
-                contentHeight: grelhaArea.height
+                contentWidth: fx.emPaginas ? fx.nPaginas * width : width
+                contentHeight: fx.emPaginas ? height : grelhaArea.height
+                flickableDirection: fx.emPaginas ? Flickable.HorizontalFlick : Flickable.VerticalFlick
                 interactive: !fx.arrastando
-                boundsBehavior: Flickable.StopAtBounds
+                boundsBehavior: fx.emPaginas ? Flickable.DragOverBounds : Flickable.StopAtBounds
+                // deslizar com o rato (ou o dedo): passa para a página ao lado se andou um bocadinho
+                onDragEnded: if (fx.emPaginas) {
+                    const d = contentX - fx.pagina * width;
+                    rolo.cancelFlick();
+                    fx.irPagina(fx.pagina + (d > width * 0.12 ? 1 : d < -width * 0.12 ? -1 : 0));
+                }
+                onWidthChanged: if (fx.emPaginas) { animPagina.stop(); contentX = fx.pagina * width; }
+                NumberAnimation { id: animPagina; target: rolo; property: "contentX"; duration: 320; easing.type: Easing.OutCubic }
                 QQC2.ScrollBar.vertical: QQC2.ScrollBar {
                     id: barraRolo
-                    policy: rolo.contentHeight > rolo.height ? QQC2.ScrollBar.AlwaysOn : QQC2.ScrollBar.AlwaysOff
+                    policy: !fx.emPaginas && rolo.contentHeight > rolo.height ? QQC2.ScrollBar.AlwaysOn : QQC2.ScrollBar.AlwaysOff
                     width: Math.round(10 * fx.u)
                     padding: Math.round(2 * fx.u)
                     minimumSize: 0.08
@@ -846,27 +887,39 @@ Item {
                         opacity: barraRolo.pressed ? 1 : (barraRolo.hovered ? 0.85 : 0.55)
                     }
                 }
-                WheelHandler {   // a roda do rato (e o touchpad) rola a lista
+                WheelHandler {   // a roda do rato (e o touchpad) rola a lista — ou, em páginas, muda de página
                     target: null
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    property real soma: 0
                     onWheel: (ev) => {
+                        if (fx.emPaginas) {
+                            const dx = ev.angleDelta.x, dy = ev.angleDelta.y;
+                            soma += Math.abs(dx) > Math.abs(dy) ? dx : dy;
+                            if (Math.abs(soma) >= 120) {
+                                if (!pausaRoda.running) { fx.irPagina(fx.pagina + (soma < 0 ? 1 : -1)); pausaRoda.restart(); }
+                                soma = 0;
+                            }
+                            return;
+                        }
                         const d = ev.pixelDelta.y !== 0 ? ev.pixelDelta.y : ev.angleDelta.y / 120 * fx.celH * 0.9;
                         rolo.contentY = Math.max(0, Math.min(Math.max(0, rolo.contentHeight - rolo.height), rolo.contentY - d));
                         fx.esconderDica(fx.dicaDe);
                     }
                 }
+                Timer { id: pausaRoda; interval: 350 }   // (o touchpad manda muitos passos: uma página de cada vez)
                 Item {
                     id: grelhaArea
-                    width: rolo.width
-                    height: Math.ceil(lista.count / fx.colunas) * fx.celH + Math.round(8 * fx.u)
+                    width: fx.emPaginas ? fx.nPaginas * rolo.width : rolo.width
+                    height: fx.emPaginas ? rolo.height : Math.ceil(lista.count / fx.colunas) * fx.celH + Math.round(8 * fx.u)
                     Repeater {
                         id: lista
                         model: fx.pesquisando ? fx.resultados : fx.grelha
                         delegate: Mosaico {
                             required property var modelData
                             required property int index
-                            x: (index % fx.colunas) * fx.celW
-                            y: Math.floor(index / fx.colunas) * fx.celH
+                            x: fx.emPaginas ? Math.floor(index / fx.porPagina) * rolo.width + fx.folgaPag + (index % fx.porPagina % fx.colunas) * fx.celW
+                                            : (index % fx.colunas) * fx.celW
+                            y: fx.emPaginas ? Math.floor(index % fx.porPagina / fx.colunas) * fx.celH : Math.floor(index / fx.colunas) * fx.celH
                             item: modelData
                             indice: index
                             naGrelha: true
@@ -874,6 +927,55 @@ Item {
                             podeTirar: modelData.tipo === "a"
                             onTirar: fx.ocultar(modelData.app.chave)
                         }
+                    }
+                }
+            }
+
+            // as páginas: setas e um ponto por página (o da página atual é mais comprido)
+            Item {
+                id: pontos
+                visible: fx.emPaginas          // (o espaço fica sempre guardado em ecrã inteiro: a grelha não salta)
+                width: coluna.width
+                height: Math.round(30 * fx.u)
+                Row {
+                    visible: fx.nPaginas > 1
+                    anchors.centerIn: parent
+                    spacing: Math.round(10 * fx.u)
+                    Rectangle {
+                        width: Math.round(28 * fx.u); height: width; radius: width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        opacity: fx.pagina > 0 ? 1 : 0.3
+                        color: setaE.containsMouse && fx.pagina > 0 ? fx.corPorCima : "transparent"
+                        Kirigami.Icon { anchors.centerIn: parent; width: Math.round(16 * fx.u); height: width; source: "go-previous"; isMask: true; color: fx.corTexto2 }
+                        MouseArea { id: setaE; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: fx.irPagina(fx.pagina - 1) }
+                    }
+                    Repeater {
+                        model: fx.nPaginas
+                        Rectangle {
+                            required property int index
+                            readonly property bool atual: index === fx.pagina
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: atual ? Math.round(22 * fx.u) : Math.round(8 * fx.u)
+                            height: Math.round(8 * fx.u)
+                            radius: height / 2
+                            color: atual ? fx.realce : fx.corTexto2
+                            opacity: atual ? 1 : (pontoRato.containsMouse ? 0.7 : 0.35)
+                            Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                            MouseArea {
+                                id: pontoRato
+                                anchors.fill: parent; anchors.margins: -Math.round(5 * fx.u)
+                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: fx.irPagina(index)
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: Math.round(28 * fx.u); height: width; radius: width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        opacity: fx.pagina < fx.nPaginas - 1 ? 1 : 0.3
+                        color: setaD.containsMouse && fx.pagina < fx.nPaginas - 1 ? fx.corPorCima : "transparent"
+                        Kirigami.Icon { anchors.centerIn: parent; width: Math.round(16 * fx.u); height: width; source: "go-next"; isMask: true; color: fx.corTexto2 }
+                        MouseArea { id: setaD; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: fx.irPagina(fx.pagina + 1) }
                     }
                 }
             }
