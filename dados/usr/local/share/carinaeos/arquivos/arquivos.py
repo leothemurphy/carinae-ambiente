@@ -201,6 +201,11 @@ def nome_tipo(caminho, pasta):
 
 
 PASTAS_ESPECIAIS = {}     # caminho -> "win:pasta-xxx" (preenchido no arranque)
+# as pastas do Documentos -> os ícones do tema (CarinaeOS: as pastas do Ubuntu em cinza-escuro e roxo)
+PASTAS_DO_TEMA = {'win:pasta': 'folder', 'win:pasta-documentos': 'folder-documents',
+                  'win:pasta-imagens': 'folder-pictures', 'win:pasta-transferencias': 'folder-download',
+                  'win:pasta-musica': 'folder-music', 'win:pasta-videos': 'folder-videos',
+                  'win:pasta-trabalho': 'user-desktop', 'win:pasta-rede': 'folder-remote'}
 
 
 def icone_de(caminho, pasta):
@@ -563,6 +568,15 @@ class Icones(QQuickImageProvider):
         lado = 96
         chave = nome.split('/')[0].split('?')[0]
         if chave.startswith('win:'):
+            # as pastas vêm do tema do CarinaeOS (o modelo do Ubuntu, cinza-escuro e roxo), como no resto do
+            # sistema; as desenhadas aqui ficam só para quando o tema não as tem
+            tema = PASTAS_DO_TEMA.get(chave)
+            if tema:
+                ic = QIcon.fromTheme(tema)
+                if not ic.isNull():
+                    img = ic.pixmap(QSize(192, 192)).toImage()
+                    if not img.isNull() and img.width() >= 96:
+                        return img
             return self._win(chave, 192)
 
         # cadeado desenhado aqui (os temas não têm um fiável)
