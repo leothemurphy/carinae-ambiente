@@ -50,5 +50,11 @@ def passo(i=[0]):
     QTimer.singleShot(700, passo)
 
 
+app = QGuiApplication(sys.argv)
+j = m.Juntar()
+motor = m.QQmlApplicationEngine()
+motor.rootContext().setContextProperty('juntar', j)
+motor.load(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), 'Main.qml'))
+j.atualizar()
 QTimer.singleShot(1200, passo)
-sys.exit(m.main())
+sys.exit(app.exec())
