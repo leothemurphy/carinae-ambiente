@@ -676,7 +676,7 @@ ApplicationWindow {
                                 return v.indexAt(x - v.x + v.contentX, y - v.y + v.contentY);
                             }
                             function atualizar() {
-                                const v = vista, a = conteudo(mx, my);
+                                const v = vista, a = laco.conteudo(mx, my);
                                 const x1 = Math.min(cx0, a.x), x2 = Math.max(cx0, a.x), y1 = Math.min(cy0, a.y), y2 = Math.max(cy0, a.y);
                                 const r = base.slice();
                                 const n = janela.itensJs.length;
@@ -694,7 +694,7 @@ ApplicationWindow {
                                 arquivos.definirSelecao(r);
                             }
                             onPressed: (r) => {
-                                const sobreItem = ativo && itemEm(r.x, r.y) >= 0;
+                                const sobreItem = ativo && laco.itemEm(r.x, r.y) >= 0;
                                 const noCabecalho = naLista && lista.visible && r.y < cabecalho.height;
                                 const naBarra = r.x > width - 14 || (naLista && r.y > height - 14 && lista.contentWidth > lista.width);
                                 if (sobreItem || noCabecalho || naBarra) { r.accepted = false; return; }
@@ -704,7 +704,7 @@ ApplicationWindow {
                                 base = juntar ? arquivos.selecao.slice() : [];
                                 if (!juntar) arquivos.limparSelecao();
                                 if (r.button === Qt.RightButton) { menuFundo.popup(); janela.mostrarDetalhesPainel(); return; }
-                                const c = conteudo(r.x, r.y);
+                                const c = laco.conteudo(r.x, r.y);
                                 cx0 = c.x; cy0 = c.y; mx = r.x; my = r.y;
                                 lacando = false;
                                 janela.mostrarDetalhesPainel();
@@ -712,10 +712,10 @@ ApplicationWindow {
                             onPositionChanged: (r) => {
                                 if (!pressed || !ativo || !(r.buttons & Qt.LeftButton)) return;
                                 mx = r.x; my = r.y;
-                                const c = conteudo(r.x, r.y);
+                                const c = laco.conteudo(r.x, r.y);
                                 if (!lacando && Math.abs(c.x - cx0) + Math.abs(c.y - cy0) < 6) return;
                                 lacando = true;
-                                atualizar();
+                                laco.atualizar();
                             }
                             onReleased: { lacando = false; rolarLaco.stop() }
                             onCanceled: { lacando = false; rolarLaco.stop() }
