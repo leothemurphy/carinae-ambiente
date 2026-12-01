@@ -3,6 +3,10 @@ import QtQuick
 Rectangle {
     property var source: ""
     property bool isMask: false
+    property var fallback: ""
+    property bool roundToIconSize: false
+    property bool active: false
+    property bool animated: false
     property color color: "#888"
     radius: width * 0.22
     readonly property string s: String(source)
