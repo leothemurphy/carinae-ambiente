@@ -81,6 +81,8 @@ if ! pkg-config --exists wlroots-0.19; then
             -Dbackends=drm,libinput -Drenderers=gles2,vulkan
         ninja -C build
         $SUDO ninja -C build install
+        # a /usr/local/lib(64) nem sempre está no caminho das bibliotecas (Fedora, Arch): fica lá
+        printf '/usr/local/lib\n/usr/local/lib64\n' | $SUDO tee /etc/ld.so.conf.d/carinaeos-local.conf >/dev/null
         $SUDO ldconfig || true
     ) >>"$REG" 2>&1 || falhar "não consegui compilar a wlroots 0.19"
     pkg-config --exists wlroots-0.19 || falhar "a wlroots 0.19 compilou mas o pkg-config não a encontra"

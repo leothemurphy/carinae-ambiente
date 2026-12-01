@@ -54,7 +54,7 @@ jobs:
             cd /tmp/amb/dados
             for f in $(find . -type f | sed "s#^\./##"); do
               case "$f" in etc/pam.d/carinae-bloqueio) continue ;; esac
-              [ "$f" = usr/share/wayland-sessions/carinaeos-wayland.desktop ] && [ ! -x /usr/local/bin/aurora-wl ] && continue
+              [ "$f" = usr/share/wayland-sessions/carinaeos-wayland.desktop ] && [ ! -e "/$f" ] && continue
               cmp -s "$f" "/$f" || { echo "  DIFERENTE  /$f"; dif=$((dif+1)); }
             done
             [ $dif = 0 ] && echo "  ok  todos os ficheiros iguais aos do PC de referência" || falta=1
