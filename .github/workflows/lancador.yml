@@ -6,6 +6,7 @@ on:
       - dados/usr/local/share/carinaeos-wl/shell/dock/Faixa.qml
       - ferramentas/testes/foto-faixa.py
       - ferramentas/testes/stubs/**
+      - dados/usr/local/share/carinaeos/shell/shell/areas.js
       - .github/workflows/lancador.yml
   workflow_dispatch:
 jobs:

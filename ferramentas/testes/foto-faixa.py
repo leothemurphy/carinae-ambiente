@@ -3,7 +3,7 @@
 Uso: foto-faixa.py FAIXA.QML [PASTA_FOTOS]. Fotos em base64 (linhas curtas) entre @foto NOME / @fim."""
 import base64, os, sys, tempfile
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from PySide6.QtCore import QTimer, QBuffer, QIODevice, QPointF, QPoint, Qt
+from PySide6.QtCore import Q_ARG, QTimer, QBuffer, QIODevice, QPointF, QPoint, Qt
 from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow, QQuickItem  # noqa: F401
@@ -20,6 +20,7 @@ itens = ',\n'.join('{ chave: "app%d.desktop", nome: "%s", icone: "ic%d" }' % (i,
 open(os.path.join(d, 'Main.qml'), 'w').write('''
 import QtQuick
 import QtQuick.Window
+import "file://%s"
 Window {
     width: 1440; height: 900; visible: true; color: "#5b4a8a"
     QtObject {
@@ -33,8 +34,7 @@ Window {
     }
     Faixa { id: f; objectName: "fx"; anchors.fill: parent; lp: lpFalso }
 }
-''' % itens)
-os.symlink(faixa, os.path.join(d, 'Faixa.qml'))
+''' % (os.path.dirname(faixa), itens))
 
 app = QGuiApplication(sys.argv)
 motor = QQmlApplicationEngine()
@@ -87,6 +87,15 @@ passos = [
     lambda: (ok(not fx.property('emPaginas'), 'a organizar: volta a ser uma lista que rola'), tirar('3-organizar')),
     lambda: (fx.setProperty('organizar', False), fx.setProperty('maximizado', False)),
     lambda: (ok(not fx.property('emPaginas'), 'a faixa à direita continua a rolar para baixo'), tirar('4-faixa')),
+    lambda: fx.setProperty('coresAbertas', True),
+    lambda: tirar('5-cores'),
+    lambda: (fx.metaObject().invokeMethod(fx, 'gravarCor', Q_ARG('QString', 'cor'), Q_ARG('QVariant', '#1d1b2e')),),
+    lambda: (ok(fx.property('corLanc') == '#1d1b2e', 'cor do lançador: roxo escuro'), ok(not fx.property('claro'), 'com fundo escuro, o texto fica claro')),
+    lambda: fx.metaObject().invokeMethod(fx, 'gravarCor', Q_ARG('QString', 'opacidade'), Q_ARG('QVariant', 0.6)),
+    lambda: ok(abs(fx.property('opacLanc') - 0.6) < 0.01, 'opacidade 60%'),
+    lambda: fx.metaObject().invokeMethod(fx, 'gravarCor', Q_ARG('QString', 'cor'), Q_ARG('QVariant', '#f6f4fc')),
+    lambda: (ok(fx.property('claro'), 'com fundo branco, o texto fica escuro'), fx.setProperty('coresAbertas', False), fx.setProperty('maximizado', True)),
+    lambda: tirar('6-branco-60'),
     lambda: QGuiApplication.quit(),
 ]
 

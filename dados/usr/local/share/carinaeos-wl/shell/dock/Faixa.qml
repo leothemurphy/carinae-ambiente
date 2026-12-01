@@ -14,9 +14,12 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Effects
+import QtQuick.Window
 import CarinaeOS.Compat as Kirigami
 import CarinaeOS.Base as Base
 import "file:///usr/local/share/carinaeos/comum/tema"
+import "../shell/areas.js" as Areas
 
 Item {
     id: fx
@@ -44,8 +47,52 @@ Item {
     readonly property string ficheiro: Base.Sistema.casa + "/.config/carinaeos/faixa.json"
 
     // ---- cores (claro / escuro) ------------------------------------------------------- tema:fixo
-    readonly property bool claro: Tema.claro
-    readonly property color corPainel: claro ? Qt.rgba(0.965, 0.957, 0.988, 0.94) : Qt.rgba(0.11, 0.10, 0.15, 0.93)   // tema:fixo
+    // as cores do próprio lançador (botão da paleta, em cima): a cor do painel, a opacidade e o vidro.
+    // Ficam em ~/.config/carinaeos/lancador.json ("cor", "opacidade", "vidro"); sem nada, segue o tema claro/escuro.
+    property string corLanc: ""
+    property real opacLanc: -1
+    property bool vidroLanc: false
+    property bool coresAbertas: false
+    readonly property string ficheiroCores: Base.Sistema.casa + "/.config/carinaeos/lancador.json"
+    function lerCores(): void {
+        let j = {};
+        try { j = JSON.parse(Base.Sistema.lerTexto(fx.ficheiroCores) || "{}") || {}; } catch (e) { j = {}; }
+        fx.corLanc = /^#[0-9a-fA-F]{6}$/.test(j.cor || "") ? j.cor : "";
+        fx.opacLanc = typeof j.opacidade === "number" ? Math.max(0.2, Math.min(1, j.opacidade)) : -1;
+        fx.vidroLanc = j.vidro === true;
+    }
+    function gravarCor(chave: string, valor: var): void {
+        let j = {};
+        try { j = JSON.parse(Base.Sistema.lerTexto(fx.ficheiroCores) || "{}") || {}; } catch (e) { j = {}; }
+        if (valor === "" || valor === null || (chave === "opacidade" && valor < 0)) delete j[chave];
+        else j[chave] = valor;
+        Base.Sistema.gravarTexto(fx.ficheiroCores, JSON.stringify(j));
+        fx.lerCores();
+    }
+    function luz(c: color): real { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
+    // com uma cor escolhida, o texto fica claro ou escuro conforme a cor (para se ler sempre bem)
+    readonly property bool claro: fx.corLanc !== "" ? fx.luz(Qt.color(fx.corLanc)) > 0.55 : Tema.claro
+    readonly property color corPainel: {
+        const base = fx.corLanc !== "" ? Qt.color(fx.corLanc)
+                   : (Tema.claro ? Qt.rgba(0.965, 0.957, 0.988, 1) : Qt.rgba(0.11, 0.10, 0.15, 1));   // tema:fixo
+        const a = fx.opacLanc >= 0 ? fx.opacLanc : (fx.vidroLanc ? 0.72 : (Tema.claro || fx.corLanc !== "" ? 0.94 : 0.93));
+        return Qt.rgba(base.r, base.g, base.b, a);
+    }
+    // o papel de parede (como no fundo do ecrã), para o vidro
+    readonly property string papelLanc: {
+        if (!fx.vidroLanc) return "";
+        const S = Base.Sistema, sh = S.shell || {};
+        let p = Areas.papel(S, S.area) || sh.papel || "";
+        if (p === "") {
+            try {
+                const l = JSON.parse(S.lerTexto(S.casa + "/.config/carinaeos/papeis.json") || "[]");
+                if (Array.isArray(l) && l.length) p = l[0];
+            } catch (e) {}
+        }
+        if (p === "") p = "/usr/share/wallpapers/CarinaeOS-Lago/contents/images/1920x1080.jpg";
+        const url = p.startsWith("/") ? "file://" + p : p;
+        return Areas.reduzido(S, url, Screen.width, Screen.height) || url;
+    }
     readonly property color corBorda: claro ? Qt.rgba(1, 1, 1, 0.85) : Qt.rgba(1, 1, 1, 0.10)                          // tema:fixo
     readonly property color corLinha: claro ? Qt.rgba(0.16, 0.15, 0.25, 0.10) : Qt.rgba(1, 1, 1, 0.10)                 // tema:fixo
     readonly property color corCampo: claro ? Qt.rgba(1, 1, 1, 0.85) : Qt.rgba(1, 1, 1, 0.07)                          // tema:fixo
@@ -217,6 +264,8 @@ Item {
     // ---- ações ---------------------------------------------------------------------------
     function abrir(): void {          // a faixa acabou de aparecer
         fx.ler();
+        fx.lerCores();
+        fx.coresAbertas = false;
         fx.semear();
         fx.maximizado = false;
         const h = new Date().getHours();
@@ -232,7 +281,8 @@ Item {
         entrada.restart();
     }
     function esc(): void {
-        if (fx.editarNome) fx.acabarNome(false);
+        if (fx.coresAbertas) fx.coresAbertas = false;
+        else if (fx.editarNome) fx.acabarNome(false);
         else if (pesquisa.text !== "") pesquisa.text = "";
         else if (fx.grupoAberto !== "") fx.grupoAberto = "";
         else if (fx.organizar) fx.organizar = false;
@@ -635,6 +685,44 @@ Item {
         border.width: 1
         border.color: fx.corBorda
         transform: Translate { id: desliza; x: 0 }
+        // vidro: o papel de parede desfocado por trás do painel (uma cópia pequenina: quase não gasta nada)
+        Item {
+            id: vidroLanc
+            z: -1
+            anchors.fill: parent
+            visible: fx.papelLanc !== ""
+            layer.enabled: visible
+            layer.effect: MultiEffect { maskEnabled: true; maskSource: mascaraLanc; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+            readonly property point noEcra: {
+                painel.x; painel.y; painel.width; painel.height; fx.width; fx.height;
+                const p = painel.mapToItem(null, 0, 0);
+                const w = vidroLanc.Window.window;
+                const sx = w && w.screen ? w.screen.virtualX : 0, sy = w && w.screen ? w.screen.virtualY : 0;
+                return Qt.point((w ? w.x - sx : 0) + p.x, (w ? w.y - sy : 0) + p.y);
+            }
+            Image {
+                id: imgLanc
+                visible: false
+                source: fx.papelLanc
+                x: -vidroLanc.noEcra.x; y: -vidroLanc.noEcra.y
+                width: Screen.width; height: Screen.height
+                fillMode: Image.PreserveAspectCrop
+                sourceSize: Qt.size(Math.max(64, Math.round(Screen.width / 8)), Math.max(36, Math.round(Screen.height / 8)))
+                asynchronous: true
+            }
+            MultiEffect {
+                source: imgLanc
+                x: imgLanc.x; y: imgLanc.y; width: imgLanc.width; height: imgLanc.height
+                blurEnabled: true; blur: 1.0; blurMax: 32; saturation: 0.15
+            }
+        }
+        Item {
+            id: mascaraLanc
+            anchors.fill: parent
+            visible: false
+            layer.enabled: vidroLanc.visible
+            Rectangle { anchors.fill: parent; radius: painel.radius; color: "white" }
+        }
         ParallelAnimation {
             id: entrada
             NumberAnimation { target: desliza; property: "x"; from: Math.round(40 * fx.u); to: 0; duration: 220; easing.type: Easing.OutCubic }
@@ -686,6 +774,34 @@ Item {
                         font.weight: Font.DemiBold
                     }
                 }
+              }
+              Rectangle {   // as cores do lançador
+                id: botaoCores
+                anchors.right: botaoMax.left
+                anchors.rightMargin: Math.round(4 * fx.u)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(36 * fx.u)
+                height: width
+                radius: Math.round(10 * fx.u)
+                color: fx.coresAbertas ? fx.corPorCima : (coresRato.containsMouse ? fx.corPorCima : "transparent")
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    source: "color-management"
+                    fallback: "preferences-desktop-color"
+                    width: Math.round(18 * fx.u)
+                    height: width
+                    color: fx.corTexto2
+                    isMask: true
+                }
+                MouseArea {
+                    id: coresRato
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: fx.coresAbertas = !fx.coresAbertas
+                }
+                QQC2.ToolTip.visible: coresRato.containsMouse && !fx.coresAbertas
+                QQC2.ToolTip.text: "Cores do lançador"
               }
               Rectangle {   // maximizar: a mesma faixa no ecrã inteiro (e voltar)
                 id: botaoMax
@@ -977,6 +1093,122 @@ Item {
                         Kirigami.Icon { anchors.centerIn: parent; width: Math.round(16 * fx.u); height: width; source: "go-next"; isMask: true; color: fx.corTexto2 }
                         MouseArea { id: setaD; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: fx.irPagina(fx.pagina + 1) }
                     }
+                }
+            }
+        }
+
+        // ---- as cores do lançador (o botão da paleta) ------------------------------------------
+        MouseArea {   // clicar fora fecha
+            anchors.fill: parent
+            visible: fx.coresAbertas
+            z: 40
+            onClicked: fx.coresAbertas = false
+        }
+        Rectangle {
+            id: cartaoCores
+            visible: fx.coresAbertas
+            z: 41
+            anchors.right: parent.right
+            anchors.rightMargin: fx.pad
+            y: fx.pad + Math.round(50 * fx.u)
+            width: Math.min(parent.width - 2 * fx.pad, Math.round(340 * fx.u))
+            height: colCores.implicitHeight + Math.round(32 * fx.u)
+            radius: Math.round(18 * fx.u)
+            color: fx.corCartao
+            border.width: 1
+            border.color: fx.corBorda
+            MouseArea { anchors.fill: parent }
+            Column {
+                id: colCores
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.margins: Math.round(16 * fx.u)
+                spacing: Math.round(12 * fx.u)
+                Text { text: "Cores do lançador"; color: fx.corTexto; font.pixelSize: Math.round(15 * fx.u); font.weight: Font.DemiBold }
+                Text { text: "Cor do fundo"; color: fx.corTexto2; font.pixelSize: Math.round(12 * fx.u) }
+                Flow {
+                    width: parent.width
+                    spacing: Math.round(8 * fx.u)
+                    Repeater {
+                        model: [["", "Do tema"],
+                                ["#0b0b0f", "Preto"], ["#16161d", "Grafite"], ["#1d1b2e", "Roxo escuro"], ["#2a1f45", "Lótus noite"],
+                                ["#0f1d2b", "Azul noite"], ["#10221c", "Verde floresta"], ["#2a1616", "Vinho"], ["#262626", "Cinzento"],
+                                ["#4b2fa8", "Lótus"], ["#1f5fa8", "Azul"], ["#f6f4fc", "Branco"], ["#ece6ff", "Lilás"], ["#fff1e0", "Areia"]]
+                        delegate: Rectangle {
+                            id: amostraL
+                            required property var modelData
+                            readonly property bool escolhida: fx.corLanc === modelData[0]
+                            width: modelData[0] === "" ? txtTema.implicitWidth + Math.round(20 * fx.u) : Math.round(28 * fx.u)
+                            height: Math.round(28 * fx.u)
+                            radius: height / 2
+                            color: modelData[0] === "" ? fx.corPorCima : modelData[0]
+                            border.width: escolhida ? 3 : 1
+                            border.color: escolhida ? fx.realce : fx.corLinha
+                            Text { id: txtTema; visible: amostraL.modelData[0] === ""; anchors.centerIn: parent; text: amostraL.modelData[1]
+                                   color: fx.corTexto; font.pixelSize: Math.round(12 * fx.u) }
+                            MouseArea { id: amRato; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: fx.gravarCor("cor", amostraL.modelData[0]) }
+                            QQC2.ToolTip.visible: amRato.containsMouse && amostraL.modelData[0] !== ""
+                            QQC2.ToolTip.text: amostraL.modelData[1]
+                        }
+                    }
+                }
+                Item {
+                    width: parent.width; height: Math.round(30 * fx.u)
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Opacidade"; color: fx.corTexto2; font.pixelSize: Math.round(12 * fx.u) }
+                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                           text: fx.opacLanc >= 0 ? Math.round(fx.opacLanc * 100) + "%" : "do tema"
+                           color: fx.corTexto2; font.pixelSize: Math.round(12 * fx.u) }
+                }
+                QQC2.Slider {
+                    id: opacSlider
+                    width: parent.width
+                    from: 0.2; to: 1; stepSize: 0.05
+                    value: fx.opacLanc >= 0 ? fx.opacLanc : 0.94
+                    onMoved: fx.gravarCor("opacidade", Math.round(value * 100) / 100)
+                    background: Rectangle {
+                        x: opacSlider.leftPadding; y: opacSlider.topPadding + opacSlider.availableHeight / 2 - height / 2
+                        width: opacSlider.availableWidth; height: Math.round(4 * fx.u); radius: height / 2; color: fx.corLinha
+                        Rectangle { width: opacSlider.visualPosition * parent.width; height: parent.height; radius: height / 2; color: fx.realce }
+                    }
+                    handle: Rectangle {
+                        x: opacSlider.leftPadding + opacSlider.visualPosition * (opacSlider.availableWidth - width)
+                        y: opacSlider.topPadding + opacSlider.availableHeight / 2 - height / 2
+                        width: Math.round(18 * fx.u); height: width; radius: width / 2; color: "#ffffff"   // tema:fixo
+                        border.width: 1; border.color: fx.corLinha
+                    }
+                }
+                Item {
+                    width: parent.width; height: Math.round(34 * fx.u)
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - interVidro.width - Math.round(10 * fx.u)
+                        Text { text: "Vidro"; color: fx.corTexto; font.pixelSize: Math.round(13 * fx.u) }
+                        Text { width: parent.width; wrapMode: Text.WordWrap; text: "O papel de parede desfocado por trás"
+                               color: fx.corTexto2; font.pixelSize: Math.round(11 * fx.u) }
+                    }
+                    Rectangle {   // interruptor
+                        id: interVidro
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        width: Math.round(44 * fx.u); height: Math.round(24 * fx.u); radius: height / 2
+                        color: fx.vidroLanc ? fx.realce : fx.corLinha
+                        Rectangle {
+                            width: parent.height - Math.round(6 * fx.u); height: width; radius: width / 2
+                            y: Math.round(3 * fx.u)
+                            x: fx.vidroLanc ? parent.width - width - Math.round(3 * fx.u) : Math.round(3 * fx.u)
+                            color: "#ffffff"   // tema:fixo
+                            Behavior on x { NumberAnimation { duration: 150 } }
+                        }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: fx.gravarCor("vidro", !fx.vidroLanc) }
+                    }
+                }
+                Text {
+                    visible: fx.corLanc !== "" || fx.opacLanc >= 0 || fx.vidroLanc
+                    text: "Repor como estava"
+                    color: fx.realce
+                    font.pixelSize: Math.round(12 * fx.u)
+                    font.underline: reporRato.containsMouse
+                    MouseArea { id: reporRato; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: { fx.gravarCor("cor", ""); fx.gravarCor("opacidade", -1); fx.gravarCor("vidro", ""); } }
                 }
             }
         }
