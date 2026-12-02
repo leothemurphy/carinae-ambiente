@@ -19,9 +19,11 @@ Item {
     property string erro: ""
     property var todas: []              // para escolher
     property string procura: ""
-    readonly property int colunas: 2
+    // quantos azulejos por linha: os que cabem na largura (o widget pode ficar mais largo, puxando o canto)
+    readonly property int colunas: Math.max(1, Math.floor((width + 8) / 150))
+    readonly property real alturaGrelha: Math.ceil(ids.length / colunas) * 72 - 8
     readonly property real altura: cartao.editando ? 430
-        : cabeca.height + 10 + (ids.length && ligado ? Math.ceil(ids.length / colunas) * 72 - 8 : 62)
+        : cabeca.height + 10 + (ids.length && ligado ? alturaGrelha : 62)
 
     // ---- os ícones do Home Assistant (os mesmos da app Casa) ----
     readonly property string pastaCasa: (Sistema.lerTexto("/usr/local/share/carinaeos/casa/mdi.json") ? "/usr/local/share/carinaeos/casa" : "/usr/share/carinaeos/casa")
@@ -174,10 +176,18 @@ Item {
                 onClicado: casa.ligado ? casa.configurar() : Sistema.executar("carinaeos-casa") }
     }
     // ---- os aparelhos ----
-    Grid {
+    // com uma altura escolhida à mão, os azulejos que não cabem ficam a deslizar
+    Flickable {
         visible: casa.ligado && !casa.cartao.editando && casa.ids.length > 0
         anchors.top: cabeca.bottom; anchors.topMargin: 10
-        width: parent.width
+        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+        contentHeight: casa.alturaGrelha
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: interactive
+    Grid {
+        id: grelhaCasa
+        width: casa.width
         columns: casa.colunas; spacing: 8
         Repeater {
             model: casa.ids
@@ -187,7 +197,7 @@ Item {
                 readonly property var e: casa.estados[modelData] || { id: modelData, dominio: modelData.split(".")[0], nome: modelData, estado: "…" }
                 readonly property bool on: casa.ligadoE(e)
                 readonly property bool podeTocar: casa.alternavel(e) && e.estado !== "unavailable"
-                width: (parent.width - 8) / 2; height: 64; radius: 16
+                width: (grelhaCasa.width - (casa.colunas - 1) * 8) / casa.colunas; height: 64; radius: 16
                 color: on ? Qt.rgba(1, 0.80, 0.35, 0.30) : toque.containsMouse && podeTocar ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
                 border.color: on ? Qt.rgba(1, 0.85, 0.5, 0.6) : Qt.rgba(1, 1, 1, 0.10)
                 opacity: e.estado === "unavailable" ? 0.5 : 1
@@ -217,6 +227,7 @@ Item {
                 }
             }
         }
+    }
     }
     // ---- escolher o que mostrar ----
     Item {

@@ -25,14 +25,14 @@ Item {
         })
     Grid {
         id: grelha
-        columns: 4
+        columns: Math.max(2, Math.floor(pas.width / 80))
         width: parent.width
         rowSpacing: 4
         Repeater {
             model: pas.pastas
             delegate: Rectangle {
                 required property var modelData
-                width: grelha.width / 4; height: 78; radius: 14
+                width: grelha.width / grelha.columns; height: 78; radius: 14
                 color: rp.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
                 C.Icon { anchors.horizontalCenter: parent.horizontalCenter; y: 6; width: 40; height: 40; source: modelData.i; fallback: "folder" }
                 Texto { anchors.horizontalCenter: parent.horizontalCenter; y: 50; width: parent.width - 4; horizontalAlignment: Text.AlignHCenter

@@ -40,5 +40,32 @@ Item {
             Botao { icone: mus.tocando ? "media-playback-pause" : "media-playback-start"; grande: true; onClicado: mus.p.PlayPause() }
             Botao { icone: "media-skip-forward"; enabled: mus.p && mus.p.canGoNext; onClicado: mus.p.Next() }
         }
+        // o volume do leitor (a roda do rato em cima do widget também serve)
+        Item {
+            visible: mus.p !== null
+            width: parent.width; height: 22
+            C.Icon { id: icVol; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter; color: "white"
+                     source: mus.volume <= 0 ? "audio-volume-muted" : mus.volume < 0.5 ? "audio-volume-low" : "audio-volume-high" }
+            Item {
+                id: trilho
+                anchors.left: icVol.right; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 8
+                height: parent.height
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 2.5
+                    color: Qt.rgba(1, 1, 1, 0.18)
+                    Rectangle { width: parent.width * mus.volume; height: parent.height; radius: 2.5; color: "white" }
+                }
+                Rectangle { x: trilho.width * mus.volume - 6; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: "white" }
+                MouseArea {
+                    anchors.fill: parent
+                    preventStealing: true
+                    onPressed: (m) => mus.porVolume(m.x / width)
+                    onPositionChanged: (m) => { if (pressed) mus.porVolume(m.x / width); }
+                }
+            }
+        }
     }
+    readonly property real volume: p ? Math.max(0, Math.min(1, p.volume)) : 0
+    function porVolume(v) { if (p) p.volume = Math.max(0, Math.min(1, v)); }
+    WheelHandler { onWheel: (e) => mus.porVolume(mus.volume + (e.angleDelta.y > 0 ? 0.05 : -0.05)) }
 }

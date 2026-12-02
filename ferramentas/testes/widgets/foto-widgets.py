@@ -38,6 +38,7 @@ L = [
     {'id': 'contagem-a', 'tipo': 'contagem', 'ecra': 'HDMI-1', 'x': 1490, 'y': 250},
     {'id': 'fotos-a', 'tipo': 'fotos', 'ecra': 'HDMI-1', 'x': 1120, 'y': 580},
     {'id': 'pastas-a', 'tipo': 'pastas', 'ecra': 'HDMI-1', 'x': 40, 'y': 700},
+    {'id': 'outra-area', 'tipo': 'pc', 'ecra': 'HDMI-1', 'area': 1, 'x': 700, 'y': 700},
 ]
 json.dump({'lista': L, 'cidade': {'nome': 'Lisboa', 'pais': 'Portugal', 'lat': 38.72, 'lon': -9.14},
            'tempo': {'quando': agora, 'lat': 38.72, 'lon': -9.14, 'temp': 17, 'cod': 2, 'dia': True, 'max': 19, 'min': 11}},
@@ -75,6 +76,9 @@ class Jogador(QObject):
     playbackStatus = Property(int, lambda s: s.estado, notify=mudou)
     canGoNext = Property(bool, lambda s: True, notify=mudou)
     canGoPrevious = Property(bool, lambda s: True, notify=mudou)
+    def _vol(self): return getattr(self, 'v', 0.6)
+    def _pvol(self, v): self.v = v; self.carregou.append('volume=%.2f' % v); self.mudou.emit()
+    volume = Property(float, _vol, _pvol, notify=mudou)
     @Slot()
     def PlayPause(self):
         self.estado = 3 if self.estado == 2 else 2; self.carregou.append('PlayPause'); self.mudou.emit()
@@ -131,7 +135,7 @@ haLog = lambda: open(reg).read() if os.path.exists(reg) else ''
 
 esperar(5)
 meus = v(wg.property('meus'))
-ok(len(meus) == len(L), '%d widgets neste ecrã (a nota de um ecrã desligado veio para o principal)' % len(meus))
+ok(len(meus) == len(L) - 1, '%d widgets nesta área e neste ecrã (a nota de um ecrã desligado veio para o principal; o da área 2 não aparece)' % len(meus))
 ok(v(wg.property('leitor')) is not None, 'encontrou o leitor que está a tocar')
 ok('GET /api/states' in haLog(), 'Casa: perguntou ao Home Assistant')
 ok(not any('curl' in c for c in aj.cmds), 'tempo guardado há pouco: não foi à internet')
@@ -157,6 +161,26 @@ esperar(1.2)
 fn = os.path.join(cfg, 'widgets', 'notas-notas-a.txt')
 ok(os.path.exists(fn) and open(fn).read() == 'Comprar pão e leite', 'a nota ficou guardada')
 clicar(1900, 1000)          # largar o teclado (clicar fora)
+# mudar o tamanho da nota pelo canto (o canto aparece com o rato por cima)
+QTest.mouseMove(w, QPoint(200, 500)); esperar(0.3)
+QTest.mouseMove(w, QPoint(297, 617)); esperar(0.3)
+QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(297, 617)); esperar(0.05)
+for k in range(1, 11):
+    QTest.mouseMove(w, QPoint(297 + k * 8, 617 + k * 4)); esperar(0.02)
+QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(377, 657)); esperar(0.5)
+n = [x for x in conf()['lista'] if x['id'] == 'notas-a'][0]
+ok(abs(n.get('l', 0) - 350) <= 4 and abs(n.get('a', 0) - 270) <= 4, 'nota maior, puxando o canto: %sx%s' % (n.get('l'), n.get('a')))
+# volume da música (a roda do rato em cima do widget)
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import QPointF
+pos = QPointF(250, 280)
+QGuiApplication.sendEvent(w, QWheelEvent(pos, pos, QPoint(0, 0), QPoint(0, 120), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
+esperar(0.3)
+ok(any(c.startswith('volume=0.65') for c in jog.carregou), 'música: a roda sobe o volume do leitor (%s)' % [c for c in jog.carregou if c.startswith('volume')])
+# o menu de um widget (botão direito no calendário)
+QTest.mouseClick(w, Qt.RightButton, Qt.NoModifier, QPoint(700, 100)); esperar(0.5)
+tirar('menu')
+clicar(1900, 1050)
 # mover o relógio com o rato
 QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(100, 120)); esperar(0.05)
 for k in range(1, 21):
@@ -169,7 +193,7 @@ wg.setProperty('ultimoClique', QPoint(900, 500))
 QMetaObject.invokeMethod(wg, 'escolher'); esperar(0.3)
 tirar('escolher')
 QMetaObject.invokeMethod(wg, 'adicionar', Q_ARG('QVariant', 'pc')); esperar(0.5)
-ok(len(conf()['lista']) == len(L) + 1, 'adicionado um widget novo')
+ok(len(conf()['lista']) == len(L) + 1 and conf()['lista'][-1].get('area') == 0, 'adicionado um widget novo (nesta área)')
 novo = conf()['lista'][-1]['id']
 QMetaObject.invokeMethod(wg, 'remover', Q_ARG('QVariant', novo)); esperar(0.5)
 ok(len(conf()['lista']) == len(L), 'removido')

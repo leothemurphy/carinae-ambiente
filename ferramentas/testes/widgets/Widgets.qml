@@ -33,7 +33,7 @@ Item {
         { tipo: "relogio", qml: "Relogio", nome: "Relógio e tempo", texto: "As horas, a data e o tempo lá fora", icone: "preferences-system-time", l: 330, a: 134 },
         { tipo: "analogico", qml: "Analogico", nome: "Relógio de ponteiros", texto: "Um relógio redondo, com segundos", icone: "clock", l: 190, a: 190 },
         { tipo: "calendario", qml: "Calendario", nome: "Calendário", texto: "O mês, com o dia de hoje marcado", icone: "office-calendar", l: 300, a: 270 },
-        { tipo: "musica", qml: "Musica", nome: "A tocar agora", texto: "A capa e os botões do que está a tocar", icone: "multimedia-player", l: 350, a: 132 },
+        { tipo: "musica", qml: "Musica", nome: "A tocar agora", texto: "A capa, os botões e o volume do que está a tocar", icone: "multimedia-player", l: 360, a: 150 },
         { tipo: "pc", qml: "Pc", nome: "Estado do PC", texto: "Processador, memória, disco e temperatura", icone: "utilities-system-monitor", l: 290, a: 196 },
         { tipo: "rede", qml: "Rede", nome: "Rede", texto: "Velocidade a descer e a subir, e o IP", icone: "network-wired", l: 290, a: 170 },
         { tipo: "som", qml: "Som", nome: "Som", texto: "O volume e silenciar, à mão", icone: "audio-volume-high", l: 260, a: 110 },
@@ -73,10 +73,12 @@ Item {
         for (let i = 0; i < ss.length; i++) if (ss[i].name === n) return true;
         return false;
     }
+    // cada área de trabalho tem os seus widgets (os de antes, sem área, ficam na primeira)
+    readonly property int area: Sistema.area
     readonly property var meus: {
         const r = [];
         for (const w of (conf.lista || []))
-            if (w.ecra === ecra || (principal && !ecraLigado(w.ecra))) r.push(w);
+            if ((w.area || 0) === area && (w.ecra === ecra || (principal && !ecraLigado(w.ecra)))) r.push(w);
         return r;
     }
 
@@ -89,7 +91,7 @@ Item {
         const p = dentro(ultimoClique.x - t.l / 2, ultimoClique.y - 20, t.l, t.a);
         const c = copia();
         const id = tipo + "-" + Date.now().toString(36);
-        c.lista.push({ id: id, tipo: tipo, ecra: ecra, x: p.x, y: p.y });
+        c.lista.push({ id: id, tipo: tipo, ecra: ecra, area: area, x: p.x, y: p.y });
         gravar(c);
         escolha.visible = false;
         return id;
@@ -200,16 +202,20 @@ Item {
             readonly property var tipo: widgets.tipoDe(dados.tipo)
             property bool editando: false
             readonly property var conteudoItem: conteudo.item
+            // o tamanho: o que se escolheu (puxando o canto) ou o normal do widget
+            property real puxaL: -1
+            property real puxaA: -1
+            readonly property real alturaAuto: conteudo.item && conteudo.item.altura > 0 ? conteudo.item.altura + 32 : tipo.a
             x: dados.x; y: dados.y
-            width: tipo.l
-            height: conteudo.item && conteudo.item.altura > 0 ? conteudo.item.altura + 32 : tipo.a
-            Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            width: puxaL > 0 ? puxaL : (dados.l || tipo.l)
+            height: puxaA > 0 ? puxaA : (dados.a && !editando ? dados.a : alturaAuto)
+            Behavior on height { enabled: cartao.puxaA < 0; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
             readonly property bool comVidro: vidroL.status === Loader.Ready
             radius: comVidro ? 28 : 22
             color: comVidro ? "transparent" : Qt.rgba(0.07, 0.06, 0.11, 0.46)
             border.width: comVidro ? 0 : 1
-            border.color: Qt.rgba(1, 1, 1, rato.containsMouse || arrasto.active ? 0.28 : 0.12)
-            z: arrasto.active ? 10 : 1
+            border.color: Qt.rgba(1, 1, 1, sobre.hovered || arrasto.active ? 0.28 : 0.12)
+            z: arrasto.active || puxar.pressed ? 10 : 1
 
             Loader {
                 id: vidroL
@@ -222,6 +228,7 @@ Item {
                     item.raio = Qt.binding(() => cartao.radius);
                 }
             }
+            HoverHandler { id: sobre }
             DragHandler {
                 id: arrasto
                 enabled: !cartao.editando
@@ -231,39 +238,195 @@ Item {
             MouseArea {
                 id: rato
                 anchors.fill: parent
-                hoverEnabled: true
                 acceptedButtons: Qt.RightButton
-                onClicked: (ev) => {
-                    menuWidget.id = cartao.wid;
-                    menuWidget.cartao = cartao;
-                    const p = rato.mapToItem(widgets.fundo ? widgets.fundo.contentItem : widgets, ev.x, ev.y);
-                    menuWidget.open(p.x, p.y);
-                }
+                onClicked: (ev) => menu.abrir(cartao, rato.mapToItem(widgets, ev.x, ev.y))
             }
             Loader {
                 id: conteudo
                 anchors.fill: parent
                 anchors.margins: 16
+                clip: !!cartao.dados.a
                 Component.onCompleted: setSource(Qt.resolvedUrl("widgets/" + cartao.tipo.qml + ".qml"), { w: widgets, cartao: cartao })
+            }
+            // ao passar o rato: editar (se o widget tiver o que editar) e o menu
+            Row {
+                anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 6
+                spacing: 4
+                z: 5
+                opacity: (sobre.hovered || menu.cartao === cartao) && !cartao.editando && !arrasto.active ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Repeater {
+                    model: [
+                        { i: "document-edit", t: "editar", v: !!(cartao.conteudoItem && cartao.conteudoItem.textoConfigurar) },
+                        { i: "view-more-horizontal", t: "menu", v: true }
+                    ]
+                    delegate: Rectangle {
+                        required property var modelData
+                        visible: modelData.v
+                        width: 26; height: 26; radius: 13
+                        color: rb.containsMouse ? "#7c4dff" : Qt.rgba(0.10, 0.09, 0.15, 0.75)
+                        border.color: Qt.rgba(1, 1, 1, 0.25)
+                        C.Icon { anchors.centerIn: parent; width: 14; height: 14; source: modelData.i; color: "white"
+                                 fallback: modelData.t === "menu" ? "application-menu" : "edit-entry" }
+                        MouseArea {
+                            id: rb; anchors.fill: parent; hoverEnabled: true
+                            onClicked: modelData.t === "editar" ? cartao.conteudoItem.configurar()
+                                                                : menu.abrir(cartao, mapToItem(widgets, width / 2, height))
+                        }
+                    }
+                }
+            }
+            // o canto para mudar o tamanho
+            Item {
+                id: canto
+                width: 26; height: 26
+                anchors.right: parent.right; anchors.bottom: parent.bottom
+                z: 5
+                visible: !cartao.editando && (sobre.hovered || puxar.pressed)
+                Canvas {
+                    anchors.fill: parent; anchors.margins: 7
+                    onPaint: {
+                        const c = getContext("2d"); c.reset();
+                        c.strokeStyle = "rgba(255,255,255,0.85)"; c.lineWidth = 1.6; c.lineCap = "round";
+                        for (const k of [10, 5]) { c.beginPath(); c.moveTo(width, height - k); c.lineTo(width - k, height); c.stroke(); }
+                    }
+                }
+                MouseArea {
+                    id: puxar
+                    anchors.fill: parent
+                    cursorShape: Qt.SizeFDiagCursor
+                    preventStealing: true
+                    property point inicio
+                    property size antes
+                    onPressed: (m) => { inicio = mapToItem(widgets, m.x, m.y); antes = Qt.size(cartao.width, cartao.height); }
+                    onPositionChanged: (m) => {
+                        if (!pressed) return;
+                        const p = mapToItem(widgets, m.x, m.y);
+                        cartao.puxaL = Math.max(cartao.tipo.minL || 160, Math.min(widgets.width - cartao.x - 8, antes.width + p.x - inicio.x));
+                        cartao.puxaA = Math.max(cartao.tipo.minA || 90, Math.min(widgets.height - cartao.y - 8, antes.height + p.y - inicio.y));
+                    }
+                    onReleased: {
+                        if (cartao.puxaL > 0) widgets.mudar(cartao.wid, { l: Math.round(cartao.puxaL), a: Math.round(cartao.puxaA) });
+                        cartao.puxaL = -1; cartao.puxaA = -1;
+                    }
+                }
             }
         }
     }
 
-    C.Menu {
-        id: menuWidget
-        property string id: ""
+    // ---- o menu de um widget (botão direito ou o botão ⋯) -------------------------------------------
+    Item {
+        id: menu
+        anchors.fill: parent
+        z: 40
+        visible: cartao !== null
         property var cartao: null
+        property point onde
         readonly property var item: cartao ? cartao.conteudoItem : null
-        readonly property string textoConf: item && item.textoConfigurar ? item.textoConfigurar : ""
-        visualParent: widgets.fundo ? widgets.fundo.contentItem : null
-        C.MenuItem { visible: menuWidget.textoConf !== ""; text: menuWidget.textoConf; icon: "configure"
-                     onClicked: if (menuWidget.item) menuWidget.item.configurar() }
-        C.MenuItem { text: widgets.conf.aparencia === "liquido" ? "Aparência: vidro escuro" : "Aparência: vidro líquido"
-                     icon: "preferences-desktop-theme"; visible: widgets.papel !== null
-                     onClicked: widgets.mudarAparencia(widgets.conf.aparencia === "liquido" ? "escuro" : "liquido") }
-        C.MenuItem { text: "Adicionar outro widget…"; icon: "list-add"; onClicked: widgets.escolher() }
-        C.MenuItem { separator: true }
-        C.MenuItem { text: "Remover este widget"; icon: "edit-delete"; onClicked: widgets.remover(menuWidget.id) }
+        readonly property var d: cartao ? cartao.dados : ({})
+        readonly property var t: cartao ? cartao.tipo : ({})
+        function abrir(c, p) { onde = p; cartao = c; }
+        function fechar() { cartao = null; }
+        function fazer(f) { const c = cartao; fechar(); f(c); }
+        // o tamanho normal de cada widget, maior ou mais pequeno
+        function tamanho(c, f) {
+            if (f === 0) { widgets.mudar(c.wid, { l: null, a: null }); return; }
+            widgets.mudar(c.wid, { l: Math.round(c.tipo.l * f), a: c.conteudoItem && c.conteudoItem.altura > 0 ? null : Math.round(c.tipo.a * f) });
+        }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: menu.fechar() }
+        Rectangle {
+            id: caixaMenu
+            width: 290
+            height: colMenu.implicitHeight + 20
+            x: Math.max(8, Math.min(widgets.width - width - 8, menu.onde.x))
+            y: Math.max(40, Math.min(widgets.height - height - 70, menu.onde.y))
+            radius: 20
+            color: Qt.rgba(0.11, 0.10, 0.17, 0.96)
+            border.color: Qt.rgba(1, 1, 1, 0.16)
+            transformOrigin: Item.TopLeft
+            scale: menu.visible ? 1 : 0.92
+            opacity: menu.visible ? 1 : 0
+            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 120 } }
+            MouseArea { anchors.fill: parent }        // não fecha ao clicar dentro
+            Column {
+                id: colMenu
+                x: 10; y: 10; width: parent.width - 20
+                spacing: 4
+                // cabeça: o widget
+                Item {
+                    width: parent.width; height: 46
+                    Rectangle {
+                        id: icMenu
+                        width: 36; height: 36; radius: 11; anchors.verticalCenter: parent.verticalCenter; x: 4
+                        gradient: Gradient { GradientStop { position: 0; color: "#9a7bff" } GradientStop { position: 1; color: "#6a3df0" } }
+                        C.Icon { anchors.centerIn: parent; width: 22; height: 22; source: menu.t.icone || ""; color: "white"; fallback: "applications-other" }
+                    }
+                    Column {
+                        anchors.left: icMenu.right; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                        Text { text: menu.t.nome || ""; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Text { text: menu.t.texto || ""; color: "white"; opacity: 0.6; font.pixelSize: 11; width: 220; elide: Text.ElideRight }
+                    }
+                }
+                Separador {}
+                Opcao {
+                    visible: !!(menu.item && menu.item.textoConfigurar)
+                    icone: "document-edit"; texto: menu.item && menu.item.textoConfigurar ? menu.item.textoConfigurar : ""
+                    onFeito: menu.fazer(c => c.conteudoItem.configurar())
+                }
+                // tamanho
+                Text { text: "Tamanho"; color: "white"; opacity: 0.55; font.pixelSize: 11; leftPadding: 8; topPadding: 4 }
+                Row {
+                    x: 6; spacing: 6
+                    Repeater {
+                        model: [{ t: "Pequeno", f: 0.8 }, { t: "Normal", f: 0 }, { t: "Grande", f: 1.3 }]
+                        delegate: Pilula {
+                            required property var modelData
+                            texto: modelData.t
+                            ativo: modelData.f === 0 ? !menu.d.l : Math.abs((menu.d.l || 0) - Math.round((menu.t.l || 0) * modelData.f)) <= 1
+                            onFeito: menu.fazer(c => menu.tamanho(c, modelData.f))
+                        }
+                    }
+                }
+                Text { text: "ou puxe o canto de baixo, à direita"; color: "white"; opacity: 0.45; font.pixelSize: 10; leftPadding: 8 }
+                // aparência (de todos)
+                Text { visible: widgets.papel !== null; text: "Aparência (de todos os widgets)"; color: "white"; opacity: 0.55; font.pixelSize: 11; leftPadding: 8; topPadding: 6 }
+                Row {
+                    x: 6; spacing: 6
+                    visible: widgets.papel !== null
+                    Pilula { texto: "Vidro escuro"; ativo: widgets.conf.aparencia !== "liquido"; onFeito: widgets.mudarAparencia("escuro") }
+                    Pilula { texto: "Vidro líquido"; ativo: widgets.conf.aparencia === "liquido"; onFeito: widgets.mudarAparencia("liquido") }
+                }
+                Separador {}
+                Opcao { icone: "list-add"; texto: "Adicionar outro widget…"; onFeito: menu.fazer(c => widgets.escolher()) }
+                Opcao { icone: "edit-delete"; texto: "Remover este widget"; perigo: true; onFeito: menu.fazer(c => widgets.remover(c.wid)) }
+            }
+        }
+    }
+    component Separador: Rectangle { width: parent ? parent.width : 0; height: 1; color: Qt.rgba(1, 1, 1, 0.10) }
+    component Opcao: Rectangle {
+        id: op
+        property string icone
+        property string texto
+        property bool perigo: false
+        signal feito()
+        width: parent ? parent.width : 0; height: 36; radius: 10
+        color: ro.containsMouse ? (perigo ? Qt.rgba(1, 0.33, 0.33, 0.28) : Qt.rgba(0.49, 0.30, 1, 0.38)) : "transparent"
+        C.Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: op.icone; color: op.perigo ? "#ff8a80" : "white" }
+        Text { x: 38; anchors.verticalCenter: parent.verticalCenter; text: op.texto; color: op.perigo ? "#ffb4ab" : "white"; font.pixelSize: 13 }
+        MouseArea { id: ro; anchors.fill: parent; hoverEnabled: true; onClicked: op.feito() }
+    }
+    component Pilula: Rectangle {
+        id: pi
+        property string texto
+        property bool ativo: false
+        signal feito()
+        width: rp.implicitWidth + 24; height: 28; radius: 14
+        color: ativo ? "#7c4dff" : rpm.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.07)
+        border.color: ativo ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.12)
+        Text { id: rp; anchors.centerIn: parent; text: pi.texto; color: "white"; font.pixelSize: 12 }
+        MouseArea { id: rpm; anchors.fill: parent; hoverEnabled: true; onClicked: pi.feito() }
     }
 
     // ---- a janela de escolher (Adicionar widget…) ----------------------------------------------------
@@ -284,7 +447,7 @@ Item {
             border.color: Qt.rgba(1, 1, 1, 0.18)
             MouseArea { anchors.fill: parent }       // não fecha ao clicar dentro
             Text { x: 22; y: 18; text: "Adicionar um widget"; color: "white"; font.pixelSize: 18; font.weight: Font.DemiBold }
-            Text { x: 22; y: 44; text: "Ficam no papel de parede, por trás das janelas. Arraste-os para onde quiser."; color: "white"; font.pixelSize: 12; opacity: 0.7 }
+            Text { x: 22; y: 44; text: "Ficam no papel de parede desta área de trabalho, por trás das janelas. Arraste-os para onde quiser."; color: "white"; font.pixelSize: 12; opacity: 0.7 }
             Flickable {
                 id: lista
                 x: 16; y: 74
