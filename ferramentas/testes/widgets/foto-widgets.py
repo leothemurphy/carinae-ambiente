@@ -161,14 +161,16 @@ esperar(1.2)
 fn = os.path.join(cfg, 'widgets', 'notas-notas-a.txt')
 ok(os.path.exists(fn) and open(fn).read() == 'Comprar pão e leite', 'a nota ficou guardada')
 clicar(1900, 1000)          # largar o teclado (clicar fora)
-# mudar o tamanho da nota pelo canto (o canto aparece com o rato por cima)
-QTest.mouseMove(w, QPoint(200, 500)); esperar(0.3)
+# mudar o tamanho da nota pelo canto (no menu: "Ajustar à mão…")
+wg.setProperty('ajustarId', 'notas-a'); esperar(0.3)
+tirar('ajustar')
 QTest.mouseMove(w, QPoint(297, 617)); esperar(0.3)
 QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(297, 617)); esperar(0.05)
 for k in range(1, 11):
     QTest.mouseMove(w, QPoint(297 + k * 8, 617 + k * 4)); esperar(0.02)
 QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(377, 657)); esperar(0.5)
 n = [x for x in conf()['lista'] if x['id'] == 'notas-a'][0]
+clicar(1900, 1000); ok(wg.property('ajustarId') == '', 'clicar fora acaba o ajustar')
 ok(abs(n.get('l', 0) - 350) <= 4 and abs(n.get('a', 0) - 270) <= 4, 'nota maior, puxando o canto: %sx%s' % (n.get('l'), n.get('a')))
 # volume da música (a roda do rato em cima do widget)
 from PySide6.QtGui import QWheelEvent

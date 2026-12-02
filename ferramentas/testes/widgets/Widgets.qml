@@ -10,6 +10,7 @@
 import QtQuick
 import CarinaeOS.Base
 import CarinaeOS.Compat as C
+import "widgets/aviso.js" as Aviso
 
 Item {
     id: widgets
@@ -27,6 +28,7 @@ Item {
     property var conf: ({ lista: [] })
     property string confTexto: ""
     property point ultimoClique: Qt.point(width - 380, 90)
+    property string ajustarId: ""            // o widget a que se está a mudar o tamanho (puxando o canto)
 
     // os widgets que há: tipo (= ficheiro widgets/Nome.qml), nome, texto, ícone, largura e altura
     readonly property var tipos: [
@@ -62,9 +64,12 @@ Item {
         confTexto = t;
         conf = c;
         Sistema.gravarTexto(ficheiroConf, t);
+        Aviso.avisar(widgets);
     }
     function copia() { return JSON.parse(JSON.stringify(conf)); }
-    Component.onCompleted: ler()
+    function lerJa() { ler(); }
+    Component.onCompleted: { ler(); Aviso.juntar(widgets); }
+    Component.onDestruction: Aviso.tirar(widgets)
     Timer { interval: 1000; running: true; repeat: true; onTriggered: widgets.ler() }   // o outro ecrã pode ter mudado
 
     // os ecrãs ligados agora: um widget de um ecrã desligado aparece no principal
@@ -108,6 +113,27 @@ Item {
         const ss = Qt.application.screens;
         for (let i = 0; i < ss.length; i++) if (ss[i].name === n) return ss[i];
         return null;
+    }
+    function passarAoLado(id, p, pega, l, a) {
+        const eu = ecraPorNome(ecra);
+        if (!eu) return false;
+        // um pouco para lá da beira onde o rato está
+        const gx = eu.virtualX + p.x + (p.x >= width - 12 ? 24 : p.x <= 12 ? -24 : 0);
+        const gy = eu.virtualY + p.y + (p.y >= height - 12 ? 24 : p.y <= 12 ? -24 : 0);
+        const ss = Qt.application.screens;
+        for (let i = 0; i < ss.length; i++) {
+            const o = ss[i];
+            if (o.name === ecra || gx < o.virtualX || gx >= o.virtualX + o.width || gy < o.virtualY || gy >= o.virtualY + o.height) continue;
+            const c = copia();
+            const w = c.lista.find(z => z.id === id);
+            if (!w) return false;
+            w.ecra = o.name;
+            w.x = Math.round(Math.max(8, Math.min(o.width - l - 8, gx - o.virtualX - pega.x)));
+            w.y = Math.round(Math.max(44, Math.min(o.height - a - 70, gy - o.virtualY - pega.y)));
+            Qt.callLater(function () { widgets.gravar(c); });      // (fora do arrasto que ainda está a acontecer)
+            return true;
+        }
+        return false;
     }
     function mover(id, x, y, l, a) {
         const c = copia();
@@ -223,7 +249,7 @@ Item {
         gesturePolicy: TapHandler.DragThreshold
         onTapped: (ev) => {
             const c = widgets.childAt(ev.position.x, ev.position.y);
-            if (!c || c.wid === undefined) widgets.forceActiveFocus();
+            if (!c || c.wid === undefined) { widgets.forceActiveFocus(); widgets.ajustarId = ""; }
         }
     }
     // lembra onde foi o botão direito (o widget novo aparece aí); não fica com o clique
@@ -277,9 +303,21 @@ Item {
             HoverHandler { id: sobre }
             DragHandler {
                 id: arrasto
-                enabled: !cartao.editando
+                enabled: !cartao.editando && !cartao.ajustar
                 acceptedButtons: Qt.LeftButton
-                onActiveChanged: if (!active) widgets.mover(cartao.wid, cartao.x, cartao.y, cartao.width, cartao.height)
+                property bool passou: false
+                onActiveChanged: {
+                    if (active) { passou = false; return; }
+                    if (!passou) widgets.mover(cartao.wid, cartao.x, cartao.y, cartao.width, cartao.height);
+                }
+                // o rato chegou à beira deste ecrã e há outro ecrã do lado: o widget passa já para lá
+                onCentroidChanged: {
+                    if (!active || passou) return;
+                    const p = centroid.scenePosition;
+                    if (p.x > 12 && p.x < widgets.width - 12 && p.y > 12 && p.y < widgets.height - 12) return;
+                    const pega = Qt.point(p.x - cartao.x, p.y - cartao.y);     // onde o widget está agarrado
+                    if (widgets.passarAoLado(cartao.wid, p, pega, cartao.width, cartao.height)) passou = true;
+                }
             }
             MouseArea {
                 id: rato
@@ -294,34 +332,23 @@ Item {
                 clip: !!cartao.dados.a
                 Component.onCompleted: setSource(Qt.resolvedUrl("widgets/" + cartao.tipo.qml + ".qml"), { w: widgets, cartao: cartao })
             }
-            // ao passar o rato: editar (se o widget tiver o que editar) e o menu
-            Row {
-                anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 6
-                spacing: 4
+            // ajustar o tamanho (escolhido no menu do botão direito): contorno, o canto para puxar e "Pronto"
+            readonly property bool ajustar: widgets.ajustarId === wid
+            Rectangle {
+                visible: cartao.ajustar
+                anchors.fill: parent; anchors.margins: -3
+                radius: cartao.radius + 3
+                color: "transparent"
+                border.width: 2; border.color: "#9f86ff"
                 z: 5
-                opacity: (sobre.hovered || menu.cartao === cartao) && !cartao.editando && !arrasto.active ? 1 : 0
-                visible: opacity > 0
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-                Repeater {
-                    model: [
-                        { i: "document-edit", t: "editar", v: !!(cartao.conteudoItem && cartao.conteudoItem.textoConfigurar) },
-                        { i: "view-more-horizontal", t: "menu", v: true }
-                    ]
-                    delegate: Rectangle {
-                        required property var modelData
-                        visible: modelData.v
-                        width: 26; height: 26; radius: 13
-                        color: rb.containsMouse ? "#7c4dff" : Qt.rgba(0.10, 0.09, 0.15, 0.75)
-                        border.color: Qt.rgba(1, 1, 1, 0.25)
-                        C.Icon { anchors.centerIn: parent; width: 14; height: 14; source: modelData.i; color: "white"
-                                 fallback: modelData.t === "menu" ? "application-menu" : "edit-entry" }
-                        MouseArea {
-                            id: rb; anchors.fill: parent; hoverEnabled: true
-                            onClicked: modelData.t === "editar" ? cartao.conteudoItem.configurar()
-                                                                : menu.abrir(cartao, mapToItem(widgets, width / 2, height))
-                        }
-                    }
-                }
+            }
+            Rectangle {
+                visible: cartao.ajustar
+                anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.bottom; anchors.topMargin: 8
+                width: tPronto.implicitWidth + 26; height: 28; radius: 14; z: 5
+                color: rPronto.containsMouse ? "#9a7bff" : "#7c4dff"
+                Text { id: tPronto; anchors.centerIn: parent; text: "Pronto"; color: "white"; font.pixelSize: 12; font.weight: Font.DemiBold }
+                MouseArea { id: rPronto; anchors.fill: parent; hoverEnabled: true; onClicked: widgets.ajustarId = "" }
             }
             // o canto para mudar o tamanho
             Item {
@@ -329,12 +356,12 @@ Item {
                 width: 26; height: 26
                 anchors.right: parent.right; anchors.bottom: parent.bottom
                 z: 5
-                visible: sobre.hovered || puxar.pressed
+                visible: cartao.ajustar
                 Canvas {
                     anchors.fill: parent; anchors.margins: 7
                     onPaint: {
                         const c = getContext("2d"); c.reset();
-                        c.strokeStyle = "rgba(255,255,255,0.85)"; c.lineWidth = 1.6; c.lineCap = "round";
+                        c.strokeStyle = "rgba(255,255,255,0.95)"; c.lineWidth = 2.2; c.lineCap = "round";
                         for (const k of [10, 5]) { c.beginPath(); c.moveTo(width, height - k); c.lineTo(width - k, height); c.stroke(); }
                     }
                 }
@@ -435,7 +462,10 @@ Item {
                         }
                     }
                 }
-                Text { text: "ou puxe o canto de baixo, à direita"; color: "white"; opacity: 0.45; font.pixelSize: 10; leftPadding: 8 }
+                Row {
+                    x: 6
+                    Pilula { texto: "Ajustar à mão…"; onFeito: menu.fazer(c => widgets.ajustarId = c.wid) }
+                }
                 // cor e opacidade (deste widget; "em todos" copia para os outros)
                 Text { text: "Cor e opacidade"; color: "white"; opacity: 0.55; font.pixelSize: 11; leftPadding: 8; topPadding: 6 }
                 Row {
