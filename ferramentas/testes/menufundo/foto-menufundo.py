@@ -60,9 +60,11 @@ def ok(c, t):
 def esperar(s):
     fim = time.time() + s
     while time.time() < fim: app.processEvents(); time.sleep(0.02)
-mf = [x for x in app.topLevelWindows() if x.title() == 'CarinaeOS Menu do papel de parede'][0]
+from PySide6.QtQuick import QQuickWindow
+mf = w.findChild(QQuickWindow, 'mf')
+assert mf is not None, 'sem o menu'
 esperar(0.5)
-QMetaObject.invokeMethod(w.findChild(QObject, 'mf') or mf, 'abrir', Q_ARG('QVariant', 300), Q_ARG('QVariant', 200))
+QMetaObject.invokeMethod(mf, 'abrir', Q_ARG('QVariant', 300), Q_ARG('QVariant', 200))
 esperar(0.8)
 ok(mf.isVisible(), 'o menu abriu')
 v = lambda x: x.toVariant() if hasattr(x, 'toVariant') else x
