@@ -189,6 +189,7 @@ Item {
     function eImagem(nome) { return /\.(png|jpe?g|webp|gif|bmp)$/i.test(nome); }
     // um atalho .desktop: o nome e o ícone de dentro
     function atalho(p) {
+        if (!String(p).endsWith(".desktop")) return { nome: "", icone: "application-x-executable" };
         const t = Sistema.lerTexto(p) || "";
         const nome = (t.match(/^Name\[pt_PT\]=(.*)$/m) || t.match(/^Name\[pt\]=(.*)$/m) || t.match(/^Name=(.*)$/m) || [])[1] || "";
         const ic = (t.match(/^Icon=(.*)$/m) || [])[1] || "application-x-executable";
@@ -283,7 +284,7 @@ Item {
                 visible: !mini.visible
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 6; width: 64; height: 64
-                source: icone.eAtalho ? icone.infoAtalho.icone : mesa.iconePara(icone.fileName, icone.fileIsDir)
+                source: icone.eAtalho && icone.infoAtalho ? icone.infoAtalho.icone : mesa.iconePara(icone.fileName, icone.fileIsDir)
                 fallback: icone.fileIsDir ? "folder" : "text-x-generic"
             }
             Text {
@@ -294,7 +295,7 @@ Item {
                 wrapMode: Text.Wrap
                 maximumLineCount: icone.escolhido ? 4 : 2
                 elide: Text.ElideRight
-                text: icone.eAtalho && icone.infoAtalho.nome ? icone.infoAtalho.nome : icone.fileName
+                text: icone.eAtalho && icone.infoAtalho && icone.infoAtalho.nome ? icone.infoAtalho.nome : icone.fileName
                 color: "white"; font.pixelSize: 12; font.weight: Font.DemiBold
                 style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.6)
                 textFormat: Text.PlainText
@@ -307,12 +308,14 @@ Item {
                 font.pixelSize: 12
                 horizontalAlignment: Text.AlignHCenter
                 background: Rectangle { radius: 6; color: "white"; border.color: "#7c4dff"; border.width: 2 }
-                onVisibleChanged: if (visible) {
+                function comecar() {
                     text = icone.fileName;
                     forceActiveFocus();
                     const p = text.lastIndexOf(".");
                     select(0, p > 0 && !icone.fileIsDir ? p : text.length);
                 }
+                onVisibleChanged: if (visible) comecar()
+                Component.onCompleted: if (visible) comecar()
                 onAccepted: mesa.mudarNome(icone.fileName, text)
                 Keys.onEscapePressed: mesa.aMudarNome = ""
                 onActiveFocusChanged: if (!activeFocus && visible) mesa.mudarNome(icone.fileName, text)

@@ -32,5 +32,5 @@ jobs:
           export QT_QPA_PLATFORM=offscreen HOME=$PWD/casa; mkdir -p $HOME
           r=0; timeout 90 python3 ferramentas/testes/mesa/foto-mesa.py ferramentas/testes/mesa 2> erros.txt || r=$?
           grep -v "^$" erros.txt | head -30 || true
-          ! grep -E "Mesa.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt
+          if grep -E "Mesa.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt; then exit 1; fi
           exit $r
