@@ -1,0 +1,31 @@
+name: "Avisos: clicar leva ao app"
+on:
+  push:
+    paths:
+      - ferramentas/testes/avisos/**
+      - .github/workflows/avisos.yml
+  workflow_dispatch:
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pacotes
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml qml6-module-qtquick qt6-declarative-dev-tools >/dev/null
+      - name: Ligar e tirar no Avisos.qml e no Central.qml (PC e Wayland)
+        run: |
+          cd ferramentas/testes/avisos
+          for v in pc wl; do
+            rm -rf /tmp/$v; cp -r $v /tmp/$v
+            python3 ligar-irpara.py /tmp/$v; python3 ligar-irpara.py /tmp/$v
+            for f in shell/Avisos.qml barra/Central.qml; do /usr/lib/qt6/bin/qmlformat /tmp/$v/$f > /dev/null && echo "ok sintaxe: $v/$f"; done
+            grep -n "CarinaeOS-irpara" /tmp/$v/shell/Avisos.qml /tmp/$v/barra/Central.qml
+            python3 ligar-irpara.py /tmp/$v --tirar
+            cmp $v/shell/Avisos.qml /tmp/$v/shell/Avisos.qml && cmp $v/barra/Central.qml /tmp/$v/barra/Central.qml && echo "ok tirar: $v"
+          done
+      - name: O que o clique faz
+        run: python3 ferramentas/testes/avisos/teste-irpara.py ferramentas/testes/avisos

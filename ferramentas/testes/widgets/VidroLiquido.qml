@@ -13,6 +13,7 @@ Item {
     property Item papel                 // a imagem do papel de parede
     property rect zona                  // o pedaço do papel que está por trás do widget
     property real raio: 28
+    property color tinta: "transparent"  // a cor escolhida para o widget (com a opacidade escolhida)
 
     // sombra muito suave por baixo (o vidro a flutuar)
     Rectangle { x: 3; y: 8; width: parent.width - 6; height: parent.height - 4; radius: vidro.raio; color: Qt.rgba(0, 0, 0, 0.10) }
@@ -52,4 +53,6 @@ Item {
         property real brilho: 1.0
         fragmentShader: Qt.resolvedUrl("widgets/vidro.frag.qsb")
     }
+    // a cor do vidro (se escolhida): por cima, sem tapar a orla de luz por completo
+    Rectangle { anchors.fill: parent; anchors.margins: 1; radius: vidro.raio - 1; color: vidro.tinta }
 }

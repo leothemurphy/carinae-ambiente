@@ -121,6 +121,14 @@ Item {
         for (const k in valores) { if (valores[k] === null) delete w[k]; else w[k] = valores[k]; }
         gravar(c);
     }
+    function corEmTodos(c) {
+        const x = copia();
+        for (const w of x.lista) {
+            if (c.dados.cor) w.cor = c.dados.cor; else delete w.cor;
+            if (c.dados.opac !== undefined) w.opac = c.dados.opac; else delete w.opac;
+        }
+        gravar(x);
+    }
     function mudarGeral(valores) {
         const c = copia();
         for (const k in valores) { if (valores[k] === null) delete c[k]; else c[k] = valores[k]; }
@@ -220,8 +228,11 @@ Item {
             height: puxaA > 0 ? puxaA : (dados.a && !editando ? dados.a : alturaAuto)
             Behavior on height { enabled: cartao.puxaA < 0; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
             readonly property bool comVidro: vidroL.status === Loader.Ready
+            // a cor e a opacidade escolhidas (no menu); sem escolha: vidro escuro a 46%
+            readonly property color cor: dados.cor || "#120f1c"
+            readonly property real opac: dados.opac !== undefined ? dados.opac : (comVidro ? 0 : 0.46)
             radius: comVidro ? 28 : 22
-            color: comVidro ? "transparent" : Qt.rgba(0.07, 0.06, 0.11, 0.46)
+            color: comVidro ? "transparent" : Qt.rgba(cor.r, cor.g, cor.b, opac)
             border.width: comVidro ? 0 : 1
             border.color: Qt.rgba(1, 1, 1, sobre.hovered || arrasto.active ? 0.28 : 0.12)
             z: arrasto.active || puxar.pressed ? 10 : 1
@@ -235,6 +246,7 @@ Item {
                     item.papel = Qt.binding(() => widgets.papel);
                     item.zona = Qt.binding(() => Qt.rect(cartao.x, cartao.y, cartao.width, cartao.height));
                     item.raio = Qt.binding(() => cartao.radius);
+                    item.tinta = Qt.binding(() => Qt.rgba(cartao.cor.r, cartao.cor.g, cartao.cor.b, cartao.opac * 0.85));
                 }
             }
             HoverHandler { id: sobre }
@@ -399,6 +411,58 @@ Item {
                     }
                 }
                 Text { text: "ou puxe o canto de baixo, à direita"; color: "white"; opacity: 0.45; font.pixelSize: 10; leftPadding: 8 }
+                // cor e opacidade (deste widget; "em todos" copia para os outros)
+                Text { text: "Cor e opacidade"; color: "white"; opacity: 0.55; font.pixelSize: 11; leftPadding: 8; topPadding: 6 }
+                Row {
+                    x: 8; spacing: 7
+                    Repeater {
+                        model: ["#120f1c", "#2b2b31", "#4b2aa0", "#1d4e89", "#16706f", "#1f6b3a", "#a3561c", "#a12a5e"]
+                        delegate: Rectangle {
+                            required property string modelData
+                            readonly property bool escolhida: String(menu.cartao ? menu.cartao.cor : "").toLowerCase() === Qt.color(modelData).toString().toLowerCase()
+                            width: 24; height: 24; radius: 12
+                            color: modelData
+                            border.width: escolhida ? 2.5 : 1
+                            border.color: escolhida ? "white" : Qt.rgba(1, 1, 1, 0.35)
+                            scale: rcor.containsMouse ? 1.12 : 1
+                            Behavior on scale { NumberAnimation { duration: 100 } }
+                            MouseArea { id: rcor; anchors.fill: parent; hoverEnabled: true
+                                        onClicked: widgets.mudar(menu.cartao.wid, { cor: modelData, opac: menu.cartao.dados.opac !== undefined ? menu.cartao.dados.opac : 0.46 }) }
+                        }
+                    }
+                }
+                Item {
+                    width: parent.width; height: 30
+                    Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: "Opacidade"; color: "white"; font.pixelSize: 12; opacity: 0.85 }
+                    Item {
+                        id: trilhoOp
+                        x: 80; width: parent.width - 80 - 52; height: parent.height
+                        readonly property real v: menu.cartao ? menu.cartao.opac : 0.46
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 6; radius: 3
+                            gradient: Gradient { orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0.08) }
+                                GradientStop { position: 1; color: menu.cartao ? Qt.rgba(menu.cartao.cor.r, menu.cartao.cor.g, menu.cartao.cor.b, 1) : "#120f1c" } }
+                            border.color: Qt.rgba(1, 1, 1, 0.2)
+                        }
+                        Rectangle { x: trilhoOp.width * trilhoOp.v - 8; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 8; color: "white" }
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: true
+                            function por(x) { if (menu.cartao) widgets.mudar(menu.cartao.wid, { opac: Math.round(Math.max(0, Math.min(1, x / width)) * 100) / 100,
+                                                                                               cor: menu.cartao.dados.cor || "#120f1c" }); }
+                            onPressed: (m) => por(m.x)
+                            onPositionChanged: (m) => { if (pressed) por(m.x); }
+                        }
+                    }
+                    Text { anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                           text: Math.round(trilhoOp.v * 100) + "%"; color: "white"; font.pixelSize: 12 }
+                }
+                Row {
+                    x: 6; spacing: 6
+                    Pilula { texto: "Usar em todos"; onFeito: widgets.corEmTodos(menu.cartao) }
+                    Pilula { texto: "Repor"; onFeito: widgets.mudar(menu.cartao.wid, { cor: null, opac: null }) }
+                }
                 // aparência (de todos)
                 Text { visible: widgets.papel !== null; text: "Aparência (de todos os widgets)"; color: "white"; opacity: 0.55; font.pixelSize: 11; leftPadding: 8; topPadding: 6 }
                 Row {
