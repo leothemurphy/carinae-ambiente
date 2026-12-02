@@ -98,6 +98,22 @@ for x in lista:
     print('   %s — %s (%s)' % (x['titulo'], x['descricao'], x['botao']))
 ok(any('Grande › filmes' in x['titulo'] for x in lista), 'disco cheio: mostra a pasta que ocupa mais')
 ok(not any(x['id'] == 'neb-v-lixeira' for x in lista), 'lixeira vazia: não aparece')
+# a Órbita: um catálogo pequeno a fingir
+os.makedirs(os.path.expanduser('~/.cache/carinaeos/orbita'), exist_ok=True)
+json.dump({'apps': [
+    dict(id='com.google.Chrome', nome='Google Chrome', resumo='The browser built to be yours', icone='', dev='Google',
+         apelidos='navegador browser', origens=[dict(tipo='flathub', ref='com.google.Chrome')]),
+    dict(id='chrome-isolation', nome='Chrome Isolation', resumo='perfis', icone='', dev='x', apelidos='',
+         origens=[dict(tipo='appimage', ref='x/y')]),
+    dict(id='org.videolan.VLC', nome='VLC', resumo='<p>Player</p>', icone='', dev='', apelidos='',
+         origens=[dict(tipo='flathub', ref='org.videolan.VLC', verificado=True)])]},
+    open(os.path.expanduser('~/.cache/carinaeos/orbita/catalogo.json'), 'w'))
+r = ver('baixar chrome', 0.3, 'chrome')
+ok(r and r[0]['titulo'] == 'Instalar Google Chrome' and r[0]['botao'] == 'Instalar', 'baixar chrome → cartão para instalar')
+ok(not any('Chrome Isolation' in x['titulo'] for x in r), 'AppImage não verificado fica de fora quando há outro')
+ok(not any(x['alvo'].startswith('vol-') for x in r), '"baixar" aqui não é baixar o volume')
+r = ver('instalar o vlc', 0.3, 'vlc'); ok(r and r[0]['titulo'] == 'Instalar VLC' and '<p>' not in r[0]['sub'], 'instalar o vlc')
+r = ver('baixar xpto123', 0.3, 'xpto'); ok(any(x['alvo'] == 'neb-loja-mais' for x in r), 'não encontrado → procurar na Órbita')
 print('falhas: %d' % falhas)
 del motor
 sys.exit(1 if falhas else 0)

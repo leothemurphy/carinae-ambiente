@@ -439,10 +439,16 @@ class Comando(QObject):
             url = t if re.match(r'^https?://', t, re.I) else 'https://' + t
             r.append(self._item('Web', 'url', 'Abrir %s' % t, 'No navegador', 'internet-web-browser', url))
 
+        loja = AC.pedido_loja(t)
+        for x in loja:
+            r.append(self._item('Órbita', 'acao', x['titulo'], x['descricao'], x['icone'], x['id'],
+                                dict(botao=x['botao'], descricao=x['descricao'])))
         for x in AC.pedido_trabalho(t):
             r.append(self._item('O meu trabalho', 'acao', x['titulo'], x['descricao'], x['icone'], x['id'],
                                 dict(botao=x['botao'], descricao=x['descricao'])))
         for a in AC.reconhecer(t):
+            if loja and not a['id'].startswith('neb-'):
+                continue        # "baixar chrome" é instalar, não baixar o volume
             if a['id'] == 'neb-recentes':
                 for p in AC.recentes():
                     r.append(self._item('O que estava a fazer', 'arquivo', os.path.basename(p) or p, AC.onde(p),

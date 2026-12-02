@@ -7,6 +7,7 @@ import difflib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import threading
@@ -868,6 +869,139 @@ acao(id='neb-ligacoes', titulo='Telemóvel e aparelhos', icone='smartphone', bot
 acao(id='neb-clip', titulo='O que copiei', icone='edit-paste', botao='Ver',
      frases=['o que copiei', 'area de transferencia', 'historico de copiar', 'copiar e colar', 'ctrl c'],
      descricao='Tudo o que copiou com Ctrl+C', fazer=lambda: None)
+
+# ---- Nebulosa: "baixar chrome", "instalar gimp", "quero o vlc" → o cartão da Órbita para instalar ---------
+CATALOGO = os.path.expanduser('~/.cache/carinaeos/orbita/catalogo.json')
+FLATHUB_REPO = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
+_CAT = {'mtime': 0, 'apps': []}
+_PEDIR_APP = re.compile(r'^(?:baixar|transferir|descarregar|instalar|download|quero|preciso de|preciso do|preciso da|'
+                        r'arranjar|onde baixo|como instalo|como instalar|instala|baixa)\s+(?:o |a |os |as |um |uma )?(.+)$')
+_ORIGEM = {'flathub': 'Flathub', 'deb': 'Debian', 'site': 'Site, numa janela própria', 'appimage': 'AppImage'}
+
+
+def _catalogo():
+    try:
+        m = os.path.getmtime(CATALOGO)
+    except OSError:
+        return None
+    if m != _CAT['mtime']:
+        try:
+            apps = json.load(open(CATALOGO, encoding='utf-8')).get('apps', [])
+        except Exception:
+            return None
+        for a in apps:
+            a['_nome'] = norm(a.get('nome', ''))
+            a['_busca'] = norm(' '.join([a.get('nome', ''), a.get('resumo', ''), a.get('id', ''), a.get('dev', ''),
+                                         a.get('apelidos', '')] + [str(o.get('ref', '')) for o in a.get('origens', [])]))
+        _CAT.update(mtime=m, apps=apps)
+    return _CAT['apps']
+
+
+_NOMES = {'t': 0.0, 'nomes': {}}
+
+
+def _nomes_no_lancador():
+    """Os nomes das aplicações que já estão no lançador (instaladas por qualquer via: .deb do site, etc.)."""
+    if time.time() - _NOMES['t'] > 60:
+        import glob
+        nomes = {}
+        for d in ('/usr/share/applications', '/usr/local/share/applications', '~/.local/share/applications',
+                  '/var/lib/flatpak/exports/share/applications', '~/.local/share/flatpak/exports/share/applications'):
+            for f in glob.glob(os.path.join(os.path.expanduser(d), '*.desktop')):
+                try:
+                    for l in open(f, encoding='utf-8', errors='ignore'):
+                        if l.startswith('Name='):
+                            nomes.setdefault(norm(l[5:]), f)
+                            break
+                except OSError:
+                    pass
+        _NOMES.update(t=time.time(), nomes=nomes)
+    return _NOMES['nomes']
+
+
+def _instalado(a):
+    if a.get('_nome') and a['_nome'] in _nomes_no_lancador():
+        return True
+    for o in a.get('origens', []):
+        if o['tipo'] == 'flathub' and o.get('ref') and \
+                (os.path.isdir(os.path.expanduser('~/.local/share/flatpak/app/' + o['ref']))
+                 or os.path.isdir('/var/lib/flatpak/app/' + o['ref'])):
+            return True
+        if o['tipo'] == 'deb' and o.get('ref') and \
+                'install ok installed' in _cmd(['dpkg-query', '-W', '-f=${Status}', o['ref']]):
+            return True
+    return False
+
+
+def _instalar(a, o):
+    nome = a.get('nome', '')
+    if o['tipo'] == 'flathub':
+        cmd = ('notify-send -a Nebulosa -i system-software-install "A instalar %(n)s" "Do Flathub. Avisa quando acabar."; '
+               'flatpak remote-add --user --if-not-exists flathub %(repo)s && '
+               'flatpak install --user -y --noninteractive flathub %(ref)s '
+               '&& notify-send -a Nebulosa -i emblem-ok-symbolic "Pronto: %(n)s" "Já está no lançador." '
+               '|| notify-send -a Nebulosa -i dialog-warning "Não foi possível instalar %(n)s" "Experimente na Órbita."'
+               ) % dict(n=nome.replace('"', ''), repo=FLATHUB_REPO, ref=shlex.quote(o['ref']))
+        return lambda: _bg(['sh', '-c', cmd])
+    if o['tipo'] == 'deb':          # pede a senha (o carinae-instalar avisa no início e no fim)
+        return lambda: _bg(['carinae-instalar', '--apt', o['ref']])
+    if o['tipo'] == 'site':
+        ic = a.get('icone', '') if str(a.get('icone', '')).startswith('https://') else ''
+        return lambda: _bg(['carinae-instalar', '--site', o['ref'], nome, ic, a['id']])
+    # AppImage: ninguém o verifica — a Órbita mostra o aviso e pede confirmação
+    return lambda: _bg(['carinaeos-orbita', '--procurar', nome])
+
+
+def pedido_loja(texto):
+    """'baixar chrome' → até 3 cartões da Órbita, com o botão para instalar (ou abrir, se já estiver)."""
+    m = _PEDIR_APP.match(norm(texto))
+    if not m or len(m.group(1).strip()) < 2:
+        return []
+    q = m.group(1).strip()
+    apps = _catalogo()
+    r = []
+    if apps is None:
+        r.append(dict(id='neb-loja-abrir', titulo='Procurar "%s" na Órbita' % q, icone='carinaeos-orbita',
+                      botao='Abrir a Órbita', descricao='A loja prepara o catálogo da primeira vez',
+                      fazer=lambda: _bg(['carinaeos-orbita', '--procurar', q])))
+    else:
+        palavras = q.split()
+        achados = [a for a in apps if all(p in a['_busca'] for p in palavras)]
+        # os AppImage ninguém os verifica: só aparecem se não houver mais nada
+        seguros = [a for a in achados if a['origens'][0]['tipo'] != 'appimage']
+        achados = seguros or achados
+
+        def ordem(a):
+            n = a['_nome']
+            nivel = 0 if n == q else 1 if re.search(r'(^| )%s( |$)' % re.escape(q), n) else \
+                2 if n.startswith(q) else 3 if q in n else 4
+            o = a['origens'][0]
+            seg = {'flathub': 0 if o.get('verificado') else 1, 'site': 1, 'deb': 2}.get(o['tipo'], 3)
+            return (nivel, seg, len(n), n)
+        achados.sort(key=ordem)
+        for a in achados[:3]:
+            o = a['origens'][0]
+            onde_ = _ORIGEM.get(o['tipo'], o['tipo']) + (' verificado' if o.get('verificado') else '')
+            ic = a.get('icone') or ''
+            ic = ic if ic.startswith('/') and os.path.exists(ic) else 'carinaeos-orbita'
+            resumo = ' '.join(re.sub(r'<[^>]+>', ' ', a.get('resumo') or '').split())
+            if _instalado(a):
+                desk = _nomes_no_lancador().get(a['_nome'])
+                abrir = (lambda f=desk: _bg(['gio', 'launch', f])) if desk else \
+                    (lambda n=a['nome']: _bg(['carinaeos-orbita', '--procurar', n]))
+                r.append(dict(id='neb-loja-' + a['id'], titulo='%s (já instalado)' % a['nome'], icone=ic,
+                              botao='Abrir', descricao=resumo or onde_, fazer=abrir))
+            else:
+                r.append(dict(id='neb-loja-' + a['id'], titulo='Instalar %s' % a['nome'], icone=ic,
+                              botao='Ver na Órbita' if o['tipo'] == 'appimage' else 'Instalar',
+                              descricao='%s · %s' % (resumo, onde_) if resumo else onde_, fazer=_instalar(a, o)))
+        r.append(dict(id='neb-loja-mais', titulo='Ver "%s" na Órbita' % q, icone='carinaeos-orbita', botao='Abrir',
+                      descricao='Todas as versões e mais detalhes' if achados else 'Não encontrei aqui; procurar na loja',
+                      fazer=lambda: _bg(['carinaeos-orbita', '--procurar', q])))
+    for x in r:
+        x.update(controlo=None, frases=[], desc=None)
+        DIN[x['id']] = x
+    return r
 
 VOCABULARIO = sorted({p for a in A for f in a['frases'] for p in norm(f).split() if len(p) > 2})
 
