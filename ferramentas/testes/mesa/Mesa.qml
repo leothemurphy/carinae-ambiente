@@ -380,7 +380,10 @@ Item {
                               "text/plain": icone.filePath })
             // no Wayland, com a Gravidade-wl antiga, o desenho ficava por baixo do rato e "apanhava" o largar:
             // aí vai só o cursor (ver semDesenho)
-            Drag.imageSource: ""                 // o desenho que segue o rato é o "fantasma" da mesa (em baixo)
+            // o desenho que segue o rato por cima de TUDO (também das janelas) é o do gestor de janelas;
+            // por cima da área de trabalho junta-se o "fantasma" da mesa, no mesmo sítio (parecem um só).
+            // Só com a Gravidade-wl nova (semDesenho = falso): a antiga perdia o largar com o desenho.
+            Drag.imageSource: mesa.semDesenho || !icone.imagem ? "" : icone.imagem.url
             // o que o fantasma precisa de saber (o fantasma pode estar noutro ecrã)
             readonly property string fNome: icone.eAtalho && icone.infoAtalho && icone.infoAtalho.nome ? icone.infoAtalho.nome : icone.fileName
             readonly property string fCaminho: icone.filePath
@@ -479,6 +482,8 @@ Item {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 // o desenho para o arrastar prepara-se quando o rato passa por cima (já está pronto ao arrastar)
+                onContainsMouseChanged: if (containsMouse && !mesa.semDesenho)
+                    corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
                 onPressed: (ev) => {
                     // carregar num que já está escolhido não desfaz a escolha (para arrastar vários)
                     if (ev.button === Qt.LeftButton && !(ev.modifiers & Qt.ControlModifier) && !icone.escolhido)
