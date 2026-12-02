@@ -1,4 +1,4 @@
-name: Cérebro (experimental: histórico do PC em árvore)
+name: "Cérebro (experimental) — histórico do PC em árvore"
 on:
   push:
     paths:
