@@ -1,0 +1,36 @@
+#!/bin/bash
+# Rasto: o coletor apanha uma aplicação a abrir, o ficheiro que recebeu, e a fechar; e o terminal.sh anota.
+set -e
+P=$1; export HOME=$(mktemp -d -p "$PWD")
+mkdir -p $HOME/.local/share/applications
+printf '[Desktop Entry]\nType=Application\nName=Seguidor\nExec=tail -f %%U\nIcon=utilities-log-viewer\n' > $HOME/.local/share/applications/seguidor.desktop
+echo olá > $HOME/notas.txt
+RASTO_INTERVALO=1 python3 $P/rasto.py --coletor & C=$!
+sleep 2
+tail -f $HOME/notas.txt >/dev/null & T=$!
+sleep 3; kill $T; sleep 3
+kill $C
+cat $HOME/.local/share/carinaeos/rasto/eventos.jsonl
+f=0
+grep -q '"tipo": "abriu", "app": "seguidor"' $HOME/.local/share/carinaeos/rasto/eventos.jsonl && echo "  ok   abriu" || { echo "  FALHA abriu"; f=1; }
+grep -q '"tipo": "ficheiro", "app": "seguidor", "caminho": "'$HOME'/notas.txt"' $HOME/.local/share/carinaeos/rasto/eventos.jsonl && echo "  ok   ficheiro" || { echo "  FALHA ficheiro"; f=1; }
+grep -q '"tipo": "fechou", "app": "seguidor"' $HOME/.local/share/carinaeos/rasto/eventos.jsonl && echo "  ok   fechou" || { echo "  FALHA fechou"; f=1; }
+# pausa: nada novo
+touch $HOME/.config/carinaeos/rasto-pausa 2>/dev/null || { mkdir -p $HOME/.config/carinaeos; touch $HOME/.config/carinaeos/rasto-pausa; }
+n=$(wc -l < $HOME/.local/share/carinaeos/rasto/eventos.jsonl)
+RASTO_INTERVALO=1 python3 $P/rasto.py --coletor & C=$!
+tail -f $HOME/notas.txt >/dev/null & T=$!
+sleep 3; kill $T $C
+[ "$(wc -l < $HOME/.local/share/carinaeos/rasto/eventos.jsonl)" = "$n" ] && echo "  ok   em pausa não anota" || { echo "  FALHA pausa"; f=1; }
+rm $HOME/.config/carinaeos/rasto-pausa
+# terminal
+cat > $HOME/t.sh <<EOT
+set -o history
+. $P/terminal.sh
+history -s "echo um"; __rasto_anotar
+cd /tmp; history -s "ls  -la"; __rasto_anotar
+EOT
+bash -i $HOME/t.sh >/dev/null 2>&1 || true
+cat $HOME/.local/share/carinaeos/rasto/terminal.tsv
+grep -q $'\t/tmp\tls  -la$' $HOME/.local/share/carinaeos/rasto/terminal.tsv && echo "  ok   terminal" || { echo "  FALHA terminal"; f=1; }
+exit $f
