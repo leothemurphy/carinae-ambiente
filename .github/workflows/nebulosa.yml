@@ -32,3 +32,14 @@ jobs:
           grep -v "^$" erros.txt | head -30 || true
           ! grep -E "Main.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot)" erros.txt
           exit $r
+      - name: Tempo de cada verificação
+        if: always()
+        run: |
+          cd /usr/local/share/carinaeos/comando
+          HOME=/tmp/casa python3 - <<'PY'
+          import time, acoes as A
+          for nome, f in [('apt', lambda: A._cmd(['apt', 'list', '--upgradable'], 30)), ('systemctl', lambda: A._cmd(['systemctl', '--failed', '--no-legend', '--plain'])),
+                          ('systemctl user', lambda: A._cmd(['systemctl', '--user', '--failed', '--no-legend', '--plain'])), ('nmcli', lambda: A._cmd(['nmcli', '-t', '-f', 'CONNECTIVITY', 'general'])),
+                          ('lixeira', lambda: A._tamanho_pasta(A.LIXEIRA)), ('tudo', A._problemas)]:
+              t = time.time(); r = f(); print('%-15s %.1f s  %r' % (nome, time.time() - t, str(r)[:150]), flush=True)
+          PY
