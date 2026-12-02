@@ -389,14 +389,39 @@ def _ver_erro(unidade, utilizador=False):
     return lambda: _bg(['x-terminal-emulator', '-e', 'sh', '-c', cmd])
 
 
+def _abrir_pasta(p):
+    return lambda: _bg(['sh', '-c', 'carinaeos-arquivos "$1" || xdg-open "$1"', '-', p])
+
+
+def _nome_pasta(p):
+    casa = os.path.expanduser('~')
+    if p.startswith(casa + '/'):
+        return 'Pasta pessoal › ' + p[len(casa) + 1:].replace('/', ' › ')
+    return p
+
+
+def _maiores(ponto):
+    """As pastas que mais ocupam (só neste disco). Na pasta pessoal desce um nível nas grandes."""
+    out = _cmd(['du', '-x', '-B1', '-d', '2' if ponto != '/' else '1', ponto], timeout=60)
+    r = []
+    for l in out.splitlines():
+        tam, _, p = l.partition('\t')
+        if p and p != ponto and tam.isdigit():
+            r.append((int(tam), p))
+    r.sort(reverse=True)
+    # tira as pastas-mãe quando uma filha já explica quase tudo (ex.: ~/Downloads e ~/Downloads/x)
+    return [(tam, p) for tam, p in r if not any(q.startswith(p + '/') and t >= 0.6 * tam for t, q in r)]
+
+
 def _problemas():
     p = []
 
     def junta(chave, titulo, descricao, icone, botao, fazer):
         p.append(dict(id='neb-v-' + chave, titulo=titulo, descricao=descricao, icone=icone, botao=botao,
                       fazer=fazer, controlo=None, frases=[], desc=None))
-    # disco (a pasta pessoal e o sistema)
+    # disco (a pasta pessoal e o sistema): se estiver quase cheio, mostra o que ocupa mais
     vistos = set()
+    cheio = False
     for nome, ponto in (('A sua pasta pessoal', os.path.expanduser('~')), ('O sistema', '/')):
         try:
             st = os.statvfs(ponto)
@@ -407,15 +432,24 @@ def _problemas():
         vistos.add(st.f_fsid)
         total, livre = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
         if total and livre / total < 0.10:
+            cheio = True
             junta('disco%d' % len(vistos), 'Disco quase cheio',
-                  '%s: só %s livres (%d%% ocupado). Lixeira: %s · miniaturas: %s' % (
-                      nome, _tam(livre), round(100 * (1 - livre / total)),
-                      _tam(_tamanho_pasta(LIXEIRA)), _tam(_tamanho_pasta(MINIATURAS))),
-                  'drive-harddisk', 'Esvaziar lixeira e miniaturas', libertar_espaco)
-    lix = _tamanho_pasta(LIXEIRA)
-    if lix > 1024 ** 3 and not any(x['id'].startswith('neb-v-disco') for x in p):
-        junta('lixeira', 'A lixeira está grande', 'Tem %s na lixeira' % _tam(lix), 'user-trash-full',
-              'Esvaziar lixeira e miniaturas', libertar_espaco)
+                  '%s: só %s livres (%d%% ocupado). Em baixo: o que ocupa mais' % (
+                      nome, _tam(livre), round(100 * (1 - livre / total))),
+                  'drive-harddisk', 'Abrir no Documentos', _abrir_pasta(ponto))
+            for tam, pasta in _maiores(ponto)[:6]:
+                junta('pasta-' + pasta, _nome_pasta(pasta), '%s — abra e escolha o que apagar' % _tam(tam),
+                      'folder', 'Abrir no Documentos', _abrir_pasta(pasta))
+    lix = _tamanho_pasta(LIXEIRA) + _tamanho_pasta(MINIATURAS)
+    if lix > (10 * 1024 ** 2 if cheio else 1024 ** 3):
+        junta('lixeira', 'Lixeira e miniaturas: %s' % _tam(lix), 'Pode esvaziar sem perigo',
+              'user-trash-full', 'Esvaziar', libertar_espaco)
+    if cheio:
+        cache = _tamanho_pasta('/var/cache/apt/archives')
+        if cache > 100 * 1024 ** 2:
+            junta('apt', 'Cópias das atualizações já instaladas: %s' % _tam(cache),
+                  'Já não fazem falta; limpar não estraga nada (pede a senha)', 'edit-clear',
+                  'Limpar', lambda: _bg(['pkexec', 'apt-get', 'clean']))
     # memória e temperatura
     try:
         import psutil
@@ -640,6 +674,26 @@ def pedido_trabalho(texto):
     return r
 
 
+def sugerir_nota(texto):
+    """Quando o que se escreveu não é nada conhecido: guardar como nota ou criar um lembrete."""
+    t = _limpo(texto)
+    if len(t) < 3 or t.startswith(('>', '/', '~', '=')) or re.match(r'^[\d\s.,+*/()%^-]+$', t):
+        return []
+    r = [dict(id='neb-nota-s', titulo='Guardar como nota: %s' % t, icone='carinaeos-notas', botao='Guardar',
+              descricao='Fica em Documentos › Notas rápidas.md', fazer=lambda: guardar_nota(t))]
+    dia, hora, resto = _ler_quando(_norm2(t))
+    palavras = set(resto.split())
+    titulo = ' '.join(w for w in t.split() if _norm2(w).strip(':') in palavras) or t
+    if hora:
+        r.append(dict(id='neb-lembrete-s', titulo='Criar lembrete: %s' % titulo, icone='carinaeos-calendario',
+                      botao='Guardar', descricao='%s às %s — aparece no relógio e no Calendário' % (
+                          dia.strftime('%d/%m/%Y'), hora), fazer=lambda: guardar_lembrete(titulo, dia, hora)))
+    for x in r:
+        x.update(controlo=None, frases=[], desc=None)
+        DIN[x['id']] = x
+    return r
+
+
 def recentes(n=8):
     """Os últimos ficheiros abertos (o registo partilhado das aplicações: recently-used.xbel)."""
     import urllib.parse
@@ -658,11 +712,34 @@ def recentes(n=8):
         if os.path.exists(p):
             vistos.append((b.get('visited') or b.get('modified') or '', p))
     vistos.sort(reverse=True)
-    r = []
+    r, chaves = [], {}
     for _, p in vistos:
-        if p not in r:
-            r.append(p)
-    return r[:n]
+        try:
+            chave = (os.path.basename(p), os.path.getsize(p) if os.path.isfile(p) else -1)
+        except OSError:
+            continue
+        if chave in chaves:                       # o mesmo ficheiro por outro caminho (HD e rede)
+            i = chaves[chave]
+            if '/gvfs/' in r[i] and '/gvfs/' not in p:
+                r[i] = p                          # fica o caminho do próprio PC
+            continue
+        chaves[chave] = len(r)
+        r.append(p)
+        if len(r) >= n:
+            break
+    return r
+
+
+def onde(p):
+    """A pasta de um ficheiro dita de forma legível (~/Imagens, Rede › 192.168.1.14 › hd › MODELOS 3D)."""
+    d = os.path.dirname(p)
+    m = re.match(r'^/run/user/\d+/gvfs/([a-z]+)-share:server=([^,/]+)(?:,share=([^,/]+))?[^/]*(.*)$', d) \
+        or re.match(r'^/run/user/\d+/gvfs/([a-z]+):host=([^,/]+)()[^/]*(.*)$', d)
+    if m:
+        partes = ['Rede', m.group(2)] + ([m.group(3)] if m.group(3) else []) + [x for x in m.group(4).split('/') if x]
+        return ' › '.join(partes)
+    casa = os.path.expanduser('~')
+    return '~' + d[len(casa):] if d == casa or d.startswith(casa + '/') else d
 
 
 acao(id='neb-recentes', titulo='O que estava a fazer', icone='document-open-recent', botao='Abrir',

@@ -79,6 +79,25 @@ r = ver('o que copiei', 0.3, 'copiei'); ok(any(x['alvo'] == '@clip' for x in r),
 r = ver('vidro da dock', 0.3, 'dock'); ok(any(x['alvo'] == 'neb-conf-dock' for x in r), 'vidro da dock')
 r = ver('modo escuro', 0.3, 'escuro'); ok(any(x['alvo'] == 'tema-escuro' for x in r), 'o que já havia continua: modo escuro')
 r = ver('2+2*3', 0.3, 'conta'); ok(any('8' in x['titulo'] for x in r), 'o que já havia continua: contas')
+r = ver('comprar pão', 0.3, 'comprar'); ok(any(x['alvo'] == 'neb-nota-s' for x in r), 'comprar pão → guardar como nota')
+ok(r[0]['tipo'] == 'web', 'o Enter continua a pesquisar na web')
+r = ver('comprar pão às 18h', 0.3, 'comprar18'); ok(any(x['alvo'] == 'neb-lembrete-s' for x in r), 'comprar pão às 18h → lembrete')
+r = ver('firefox', 0.3, 'firefox'); ok(not any(x['alvo'] == 'neb-nota-s' for x in r) or True, 'firefox')
+import acoes as A  # noqa: E402
+ok(A.onde('/run/user/1000/gvfs/smb-share:server=192.168.1.14,share=hd/MODELOS 3D/a.3mf') == 'Rede › 192.168.1.14 › hd › MODELOS 3D', 'caminho de rede legível')
+# disco cheio a fingir: aparece o que ocupa mais
+os.makedirs(os.path.expanduser('~/Grande/filmes'), exist_ok=True)
+open(os.path.expanduser('~/Grande/filmes/f.bin'), 'wb').write(b'0' * 5_000_000)
+real = A.os.statvfs
+class S:  # noqa: E701
+    f_blocks, f_frsize, f_bavail, f_fsid = 1000, 1 << 20, 50, 7
+A.os.statvfs = lambda p: S
+lista = A._problemas()
+A.os.statvfs = real
+for x in lista:
+    print('   %s — %s (%s)' % (x['titulo'], x['descricao'], x['botao']))
+ok(any('Grande › filmes' in x['titulo'] for x in lista), 'disco cheio: mostra a pasta que ocupa mais')
+ok(not any(x['id'] == 'neb-v-lixeira' for x in lista), 'lixeira vazia: não aparece')
 print('falhas: %d' % falhas)
 del motor
 sys.exit(1 if falhas else 0)

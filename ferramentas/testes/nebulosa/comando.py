@@ -445,8 +445,7 @@ class Comando(QObject):
         for a in AC.reconhecer(t):
             if a['id'] == 'neb-recentes':
                 for p in AC.recentes():
-                    r.append(self._item('O que estava a fazer', 'arquivo', os.path.basename(p) or p,
-                                        os.path.dirname(p.replace(HOME, '~', 1)),
+                    r.append(self._item('O que estava a fazer', 'arquivo', os.path.basename(p) or p, AC.onde(p),
                                         'folder' if os.path.isdir(p) else self._icone_arquivo(p), p))
                 continue
             if a['id'] == 'neb-clip':
@@ -527,6 +526,17 @@ class Comando(QObject):
 
         r.append(self._item('Web', 'web', t, 'Pesquisar com o DuckDuckGo • Navegador', 'search',
                             'https://duckduckgo.com/?q=' + __import__('urllib.parse').parse.quote(t)))
+        # (depois da pesquisa na web: o Enter continua a pesquisar, como antes)
+        # nada conhecido (nem app, nem ação, nem conta)? oferece guardar como nota ou criar um lembrete
+        if not any(x['grupo'] not in ('Arquivos', 'Web') or x['tipo'] == 'url' for x in r) and self._modo == '':
+            for x in AC.sugerir_nota(t):
+                r.append(self._item('O meu trabalho', 'acao', x['titulo'], x['descricao'], x['icone'], x['id'],
+                                    dict(botao=x['botao'], descricao=x['descricao'])))
+            if r and r[-1]['alvo'] == 'neb-nota-s':
+                r.append(self._item('O meu trabalho', 'ext', 'Criar lembrete: %s' % t,
+                                    'Escreva a hora a seguir (ex.: às 18h, amanhã às 9:30)', 'carinaeos-calendario',
+                                    'lembrar %s às ' % t, dict(descricao='completar', botao='Escolher a hora')))
+
         return r
 
     # ---- arquivos (Baloo; se nao houver indice, procura na pasta pessoal) ----------------------
