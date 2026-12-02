@@ -1,0 +1,31 @@
+name: Barra de cima (símbolos, rede+som, bandeja)
+on:
+  push:
+    paths:
+      - ferramentas/testes/barra/**
+      - .github/workflows/barra.yml
+  workflow_dispatch:
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pacotes
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick \
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript qt6-svg-plugins \
+            qt6-declarative-dev-tools fonts-inter >/dev/null
+      - name: Sintaxe dos dois ficheiros (X11 e Wayland)
+        run: |
+          for f in ferramentas/testes/barra/BarraLotus-x.qml ferramentas/testes/barra/BarraLotus-wl.qml; do
+            /usr/lib/qt6/bin/qmlformat "$f" > /dev/null && echo "ok sintaxe: $f"
+          done
+      - name: Fotos
+        run: |
+          r=0; timeout 60 python3 ferramentas/testes/barra/foto-barra.py ferramentas/testes/barra/BarraLotus-x.qml 2> erros.txt || r=$?
+          cat erros.txt | head -20
+          ! grep -E "qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot)" erros.txt
+          exit $r
