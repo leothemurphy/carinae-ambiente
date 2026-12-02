@@ -270,7 +270,7 @@ Item {
         showHidden: false
         showDotAndDotDot: false
         sortField: FolderListModel.Name
-        onCountChanged: Qt.callLater(mesa.arrumar)
+        onCountChanged: { Qt.callLater(mesa.arrumar); mesa.prepararDesenhos(); }
         onStatusChanged: if (status === FolderListModel.Ready) Qt.callLater(mesa.arrumar)
     }
     onConfChanged: Qt.callLater(arrumar)
@@ -355,7 +355,6 @@ Item {
             required property bool fileIsDir
             readonly property var lugar: mesa.lugares[fileName] || [mesa.margemX, mesa.topo]
             visible: mesa.lugares[fileName] !== undefined
-            property var imagem: null           // o desenho do ícone, para ir com o rato ao arrastar
             readonly property bool escolhido: mesa.eEscolhido(fileName)
             readonly property bool eAtalho: fileName.endsWith(".desktop")
             readonly property var infoAtalho: eAtalho ? mesa.atalho(filePath) : null
@@ -383,7 +382,8 @@ Item {
             // o desenho que segue o rato por cima de TUDO (também das janelas) é o do gestor de janelas;
             // por cima da área de trabalho junta-se o "fantasma" da mesa, no mesmo sítio (parecem um só).
             // Só com a Gravidade-wl nova (semDesenho = falso): a antiga perdia o largar com o desenho.
-            Drag.imageSource: mesa.semDesenho || !icone.imagem ? "" : icone.imagem.url
+            Drag.imageSource: mesa.semDesenho || !mesa.desenhos[icone.fileName] ? "" : "file://" + mesa.desenhos[icone.fileName]
+            readonly property bool fTemDesenho: Drag.imageSource.toString() !== ""
             // o que o fantasma precisa de saber (o fantasma pode estar noutro ecrã)
             readonly property string fNome: icone.eAtalho && icone.infoAtalho && icone.infoAtalho.nome ? icone.infoAtalho.nome : icone.fileName
             readonly property string fCaminho: icone.filePath
@@ -484,12 +484,10 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
-                // o desenho para o arrastar prepara-se quando o rato passa por cima (já está pronto ao arrastar)
-                onContainsMouseChanged: if (containsMouse && !mesa.semDesenho)
-                    corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
+                // se o desenho para o arrastar ainda não existe (nome novo), prepara-se já
+                onContainsMouseChanged: if (containsMouse && !mesa.semDesenho && !mesa.desenhos[icone.fileName])
+                    mesa.prepararDesenhos()
                 onPressed: (ev) => {
-                    if (!icone.imagem && !mesa.semDesenho)
-                        corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
                     // carregar num que já está escolhido não desfaz a escolha (para arrastar vários)
                     if (ev.button === Qt.LeftButton && !(ev.modifiers & Qt.ControlModifier) && !icone.escolhido)
                         mesa.escolher(icone.fileName, false);
@@ -511,6 +509,37 @@ Item {
         }
     }
 
+    // ---- os desenhos que o gestor de janelas leva com o rato (por cima das janelas) ao arrastar:
+    // um PNG por ícone, feito à parte (mesa-desenhos.py) e guardado em ~/.cache/carinaeos/mesa-desenhos
+    property var desenhos: ({})
+    readonly property string fazerDesenhos: "/usr/local/lib/carinaeos/mesa-desenhos.py"
+    function prepararDesenhos() { if (!semDesenho) tempoDesenhos.restart(); }
+    Timer {
+        id: tempoDesenhos
+        interval: 600
+        onTriggered: {
+            const lista = [];
+            for (let i = 0; i < ficheiros.count; i++) {
+                const n = ficheiros.get(i, "fileName");
+                if (mesa.lugares[n] === undefined) continue;        // só os ícones deste ecrã
+                const p = ficheiros.get(i, "filePath");
+                const dir = ficheiros.get(i, "fileIsDir");
+                const at = n.endsWith(".desktop") ? mesa.atalho(p) : null;
+                lista.push({ n: n, c: p, img: mesa.eImagem(n),
+                             i: at ? at.icone : mesa.iconePara(n, dir), t: at && at.nome ? at.nome : n });
+            }
+            if (!lista.length) return;
+            Sistema.correr("printf '%s' " + mesa.q(JSON.stringify(lista)) + " | python3 " + mesa.q(mesa.fazerDesenhos)
+                           + " " + Math.round(mesa.celL - 6) + " " + Math.round(mesa.celA - 6) + " 2>/dev/null",
+                function (saida, codigo) {
+                    if (codigo !== 0) { mesa.registar("desenhos para arrastar: não consegui fazer (" + codigo + ")"); return; }
+                    try { mesa.desenhos = JSON.parse(saida); } catch (e) { mesa.registar("desenhos para arrastar: resposta estranha"); }
+                });
+        }
+    }
+    // só quando há um ícone neste ecrã ainda sem desenho (mudar de sítio não refaz nada)
+    onLugaresChanged: { for (const n in lugares) if (!desenhos[n]) { prepararDesenhos(); return; } }
+
     // ---- o fantasma: o ícone que se está a arrastar, colado ao ponteiro
     property var fonte: null
     property real fx: 0
@@ -521,7 +550,8 @@ Item {
     }
     Item {
         id: fantasma
-        visible: mesa.fonte !== null
+        // quando o gestor de janelas já leva o desenho (por cima de tudo), este não aparece (senão eram dois)
+        visible: mesa.fonte !== null && !mesa.fonte.fTemDesenho
         z: 100
         x: mesa.fx - mesa.meioX
         y: mesa.fy - mesa.meioY

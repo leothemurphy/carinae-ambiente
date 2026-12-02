@@ -18,7 +18,7 @@ jobs:
             python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick python3-pyside6.qttest \
             qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-controls \
             qml6-module-qtquick-templates qml6-module-qt-labs-folderlistmodel qml6-module-qtqml-models qt6-svg-plugins \
-            qt6-declarative-dev-tools imagemagick fonts-inter >/dev/null
+            qt6-declarative-dev-tools imagemagick fonts-inter adwaita-icon-theme >/dev/null
       - name: Ligar no Fundo.qml (o do PC e o da ISO) e ver a sintaxe
         run: |
           cd ferramentas/testes/mesa
@@ -34,3 +34,14 @@ jobs:
           grep -v "^$" erros.txt | head -30 || true
           if grep -E "Mesa.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt; then exit 1; fi
           exit $r
+      - name: Desenhos para arrastar (mesa-desenhos.py)
+        run: |
+          export HOME=$PWD/casa2; mkdir -p $HOME/d
+          convert -size 900x500 gradient:royalblue-orange $HOME/d/lago.jpg
+          echo ola > "$HOME/d/Notas com um nome bem comprido.txt"; mkdir -p $HOME/d/Pasta
+          printf '%s' "[{\"n\":\"lago.jpg\",\"c\":\"$HOME/d/lago.jpg\",\"img\":true,\"i\":\"image-jpeg\",\"t\":\"lago.jpg\"},{\"n\":\"Notas com um nome bem comprido.txt\",\"c\":\"$HOME/d/Notas com um nome bem comprido.txt\",\"img\":false,\"i\":\"text-x-generic\",\"t\":\"Notas com um nome bem comprido.txt\"},{\"n\":\"Pasta\",\"c\":\"$HOME/d/Pasta\",\"img\":false,\"i\":\"folder\",\"t\":\"Pasta\"}]" > /tmp/l.json
+          python3 ferramentas/testes/mesa/mesa-desenhos.py 104 112 < /tmp/l.json | tee /tmp/r.json
+          python3 -c "import json;d=json.load(open('/tmp/r.json'));assert len(d)==3,d;print('ok desenhos', len(d))"
+          t0=$(date +%s%N); python3 ferramentas/testes/mesa/mesa-desenhos.py 104 112 < /tmp/l.json >/dev/null; echo "segunda vez (da cache): $(( ($(date +%s%N)-t0)/1000000 )) ms"
+          montage $(python3 -c "import json;print(' '.join(json.load(open('/tmp/r.json')).values()))") -background '#3a2a5a' -geometry +6+6 /tmp/d.png
+          echo @foto; base64 -w0 /tmp/d.png; echo; echo @fim
