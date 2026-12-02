@@ -78,7 +78,7 @@ conf = lambda: json.load(open(os.path.join(casa, '.config/carinaeos/mesa.json'))
 
 esperar(1.5)
 ok(mesa.property('pasta') == mesa_dir, 'a pasta: %s' % mesa.property('pasta'))
-lug = mesa.property('lugares').toVariant() if hasattr(mesa.property('lugares'), 'toVariant') else mesa.property('lugares')
+lug = mesa.property('lugares'); lug = lug.toVariant() if hasattr(lug, 'toVariant') else lug
 ok(len(lug) == 7 and all(len(v) >= 2 for v in lug.values()), '7 ícones arrumados: %s' % sorted(lug))
 tirar('inicio')
 mesa2 = None
@@ -96,7 +96,8 @@ ok(os.path.exists(os.path.join(mesa_dir, 'contrato.pdf')), 'o ficheiro não saiu
 QMetaObject.invokeMethod(mesa2, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(mesa_dir, 'foto.png')]),
                          Q_ARG('QVariant', 30), Q_ARG('QVariant', 70), Q_ARG('QVariant', ''))
 esperar(3)
-l1 = mesa.property('lugares'); l2 = mesa2.property('lugares')
+v = lambda x: x.toVariant() if hasattr(x, 'toVariant') else x
+l1 = v(mesa.property('lugares')); l2 = v(mesa2.property('lugares'))
 ok('foto.png' in l2 and 'foto.png' not in l1, 'a foto passou para o outro ecrã')
 # largar um ficheiro de fora em cima da pasta Projetos: vai para dentro dela
 open(os.path.join(fora, 'para-projetos.txt'), 'w').write('p')
