@@ -22,6 +22,8 @@ Item {
     readonly property string ecra: fundo && fundo.ecra ? fundo.ecra.name : ""
     readonly property bool principal: fundo ? fundo.principal : true
     readonly property bool wayland: Qt.platform.pluginName.indexOf("wayland") >= 0
+    // a Gravidade-wl nova já não deixa o desenho do arrastar "apanhar" o largar: aí o desenho vai com o rato
+    readonly property bool semDesenho: wayland && (Sistema.lerTexto("/usr/local/share/carinaeos-wl/arrastar-com-desenho") || "").trim() !== "sim"
     readonly property string ficheiroConf: Sistema.casa + "/.config/carinaeos/mesa.json"
     property var conf: ({})
     readonly property bool mostrar: conf.mostrar !== false
@@ -308,9 +310,9 @@ Item {
             Drag.proposedAction: Qt.MoveAction
             Drag.mimeData: ({ "text/uri-list": "file://" + encodeURI(icone.filePath) + "\r\n",
                               "text/plain": icone.filePath })
-            // no Wayland o desenho que acompanha o rato ficava por baixo do rato e "apanhava" o largar
-            // (o gestor de janelas entregava-o ao próprio desenho): lá vai só o cursor
-            Drag.imageSource: mesa.wayland || !icone.imagem ? "" : icone.imagem.url
+            // no Wayland, com a Gravidade-wl antiga, o desenho ficava por baixo do rato e "apanhava" o largar:
+            // aí vai só o cursor (ver semDesenho)
+            Drag.imageSource: mesa.semDesenho || !icone.imagem ? "" : icone.imagem.url
             Drag.onDragFinished: (acao) => mesa.registar("arrastar " + icone.fileName + " acabou: " +
                 (acao === Qt.MoveAction ? "movido" : acao === Qt.CopyAction ? "copiado" : "ninguém aceitou"))
             Drag.hotSpot.x: width / 2
@@ -399,7 +401,7 @@ Item {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 // o desenho para o arrastar prepara-se quando o rato passa por cima (já está pronto ao arrastar)
-                onContainsMouseChanged: if (containsMouse && !icone.imagem && !mesa.wayland)
+                onContainsMouseChanged: if (containsMouse && !icone.imagem && !mesa.semDesenho)
                     corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
                 onClicked: (ev) => {
                     mesa.escolhido = icone.fileName;
