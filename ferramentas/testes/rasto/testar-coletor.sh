@@ -3,11 +3,12 @@
 set -e
 P=$1; export HOME=$(mktemp -d -p "$PWD")
 mkdir -p $HOME/.local/share/applications
-printf '[Desktop Entry]\nType=Application\nName=Seguidor\nExec=tail -f %%U\nIcon=utilities-log-viewer\n' > $HOME/.local/share/applications/seguidor.desktop
+cp /usr/bin/tail $HOME/seguidor-bin
+printf '[Desktop Entry]\nType=Application\nName=Seguidor\nExec=%s -f %%U\nIcon=utilities-log-viewer\n' "$HOME/seguidor-bin" > $HOME/.local/share/applications/seguidor.desktop
 echo olá > $HOME/notas.txt
 RASTO_INTERVALO=1 python3 $P/rasto.py --coletor & C=$!
 sleep 2
-tail -f $HOME/notas.txt >/dev/null & T=$!
+$HOME/seguidor-bin -f $HOME/notas.txt >/dev/null & T=$!
 sleep 3; kill $T; sleep 3
 kill $C
 cat $HOME/.local/share/carinaeos/rasto/eventos.jsonl
@@ -19,7 +20,7 @@ grep -q '"tipo": "fechou", "app": "seguidor"' $HOME/.local/share/carinaeos/rasto
 touch $HOME/.config/carinaeos/rasto-pausa 2>/dev/null || { mkdir -p $HOME/.config/carinaeos; touch $HOME/.config/carinaeos/rasto-pausa; }
 n=$(wc -l < $HOME/.local/share/carinaeos/rasto/eventos.jsonl)
 RASTO_INTERVALO=1 python3 $P/rasto.py --coletor & C=$!
-tail -f $HOME/notas.txt >/dev/null & T=$!
+$HOME/seguidor-bin -f $HOME/notas.txt >/dev/null & T=$!
 sleep 3; kill $T $C
 [ "$(wc -l < $HOME/.local/share/carinaeos/rasto/eventos.jsonl)" = "$n" ] && echo "  ok   em pausa não anota" || { echo "  FALHA pausa"; f=1; }
 rm $HOME/.config/carinaeos/rasto-pausa
