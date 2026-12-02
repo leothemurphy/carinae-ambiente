@@ -1,4 +1,4 @@
-// CarinaeOS — Rasto: um ramo da árvore (site, domínio, ficheiro, janela do terminal, comando).
+// CarinaeOS — Cérebro: um ramo da árvore (site, domínio, ficheiro, janela do terminal, comando).
 import QtQuick
 
 Column {
@@ -22,7 +22,7 @@ Column {
             MouseArea {
                 id: maRamo
                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: ramo.temFilhos ? ramo.j.alternar(ramo.no.id) : rasto.abrir(ramo.no)
+                onClicked: ramo.temFilhos ? ramo.j.alternar(ramo.no.id) : cerebro.abrir(ramo.no)
             }
             Text {
                 x: 10; width: 40; anchors.verticalCenter: parent.verticalCenter
@@ -63,13 +63,13 @@ Column {
                     height: 24; width: tCop.width + 18; radius: 12
                     color: maCop.containsMouse ? ramo.j.realceSuave : "transparent"
                     Text { id: tCop; anchors.centerIn: parent; text: "Copiar"; font.pixelSize: 11; color: ramo.j.suave }
-                    MouseArea { id: maCop; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rasto.copiar(ramo.no.alvo) }
+                    MouseArea { id: maCop; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cerebro.copiar(ramo.no.alvo) }
                 }
                 Rectangle {
                     height: 24; width: tAbr.width + 20; radius: 12
                     color: maAbr.containsMouse ? ramo.j.realce : ramo.j.realceSuave
                     Text { id: tAbr; anchors.centerIn: parent; text: ramo.no.tipo === "comando" ? "Abrir aqui" : "Abrir"; font.pixelSize: 11; font.weight: Font.Medium; color: maAbr.containsMouse ? "white" : ramo.j.realce }
-                    MouseArea { id: maAbr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rasto.abrir(ramo.no) }
+                    MouseArea { id: maAbr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cerebro.abrir(ramo.no) }
                 }
             }
             Text {

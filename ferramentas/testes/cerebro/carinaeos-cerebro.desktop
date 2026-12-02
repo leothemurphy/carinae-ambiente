@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cérebro
+GenericName=Histórico do computador
+Comment=Experimental — tudo o que fez no PC, em árvore: aplicações, sites, vídeos, documentos e comandos (12 a 72 horas)
+Exec=carinaeos-cerebro
+Icon=carinaeos-cerebro
+Categories=Utility;System;
+Keywords=cerebro;cérebro;historico;histórico;rasto;linha do tempo;o que fiz;atividade;sites visitados;comandos;
+StartupNotify=true

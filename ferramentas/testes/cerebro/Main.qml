@@ -1,4 +1,4 @@
-// CarinaeOS — Rasto: o histórico do computador em árvore, numa linha do tempo.
+// CarinaeOS — Cérebro: o histórico do computador em árvore, numa linha do tempo.
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
@@ -10,9 +10,9 @@ ApplicationWindow {
     minimumWidth: 640
     minimumHeight: 460
     visible: true
-    title: "Rasto"
+    title: "Cérebro"
 
-    property bool escuro: rasto.temaEscuro()
+    property bool escuro: cerebro.temaEscuro()
     readonly property color fundo: escuro ? "#14121d" : "#f5f3fa"
     readonly property color cartao: escuro ? "#1f1c2b" : "#ffffff"
     readonly property color cartaoHover: escuro ? "#28243a" : "#f8f5ff"
@@ -39,7 +39,7 @@ ApplicationWindow {
 
     Shortcut { sequence: "Ctrl+F"; onActivated: procura.forceActiveFocus() }
     Shortcut { sequence: "Esc"; onActivated: procura.text !== "" ? procura.text = "" : janela.close() }
-    Shortcut { sequence: "F5"; onActivated: rasto.recarregar() }
+    Shortcut { sequence: "F5"; onActivated: cerebro.recarregar() }
 
     // ------------------------------------------------------------------ cabeçalho
     Rectangle {
@@ -57,12 +57,12 @@ ApplicationWindow {
         Row {
             x: 28; y: 22
             spacing: 14
-            Image { source: "image://icone/carinaeos-rasto"; width: 46; height: 46; sourceSize: Qt.size(92, 92) }
+            Image { source: "image://icone/carinaeos-cerebro"; width: 46; height: 46; sourceSize: Qt.size(92, 92) }
             Column {
                 spacing: 2
-                Text { text: "Rasto"; color: janela.texto; font.pixelSize: 24; font.weight: Font.DemiBold }
+                Text { text: "Cérebro"; color: janela.texto; font.pixelSize: 24; font.weight: Font.DemiBold }
                 Text {
-                    text: rasto.aCarregar ? "A juntar o que fez…" : (rasto.resumo || "O que fez no computador")
+                    text: cerebro.aCarregar ? "A juntar o que fez…" : (cerebro.resumo || "O que fez no computador")
                     color: janela.suave; font.pixelSize: 13
                 }
             }
@@ -72,14 +72,14 @@ ApplicationWindow {
             id: botaoPausa
             anchors.right: parent.right; anchors.rightMargin: 28; y: 28
             height: 32; width: rotPausa.width + 40; radius: 16
-            color: rasto.pausado ? (escuro ? "#3a3326" : "#fff3dc") : janela.realceSuave
+            color: cerebro.pausado ? (escuro ? "#3a3326" : "#fff3dc") : janela.realceSuave
             Rectangle {
                 id: pontoRec
                 x: 14; anchors.verticalCenter: parent.verticalCenter
                 width: 9; height: 9; radius: 5
-                color: rasto.pausado ? "#e0a030" : "#e5484d"
+                color: cerebro.pausado ? "#e0a030" : "#e5484d"
                 SequentialAnimation on opacity {
-                    running: !rasto.pausado; loops: Animation.Infinite
+                    running: !cerebro.pausado; loops: Animation.Infinite
                     NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine }
                     NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
                 }
@@ -87,10 +87,10 @@ ApplicationWindow {
             Text {
                 id: rotPausa
                 x: 30; anchors.verticalCenter: parent.verticalCenter
-                text: rasto.pausado ? "Em pausa — retomar" : "A gravar — pausar"
+                text: cerebro.pausado ? "Em pausa — retomar" : "A gravar — pausar"
                 color: janela.texto; font.pixelSize: 12; font.weight: Font.Medium
             }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: rasto.alternarPausa() }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cerebro.alternarPausa() }
         }
         Text {
             anchors.right: botaoPausa.left; anchors.rightMargin: 16; anchors.verticalCenter: botaoPausa.verticalCenter
@@ -115,16 +115,16 @@ ApplicationWindow {
                     x: 34; width: parent.width - 44; height: parent.height
                     background: null
                     color: janela.texto; font.pixelSize: 13
-                    placeholderText: "Procurar no rasto (site, ficheiro, comando…)"
+                    placeholderText: "Procurar no Cérebro (site, ficheiro, comando…)"
                     placeholderTextColor: janela.suave
-                    onTextChanged: rasto.procurar(text)
+                    onTextChanged: cerebro.procurar(text)
                 }
             }
             Rectangle {
                 height: 36; radius: 18; width: tOrdem.width + 28
                 color: maOrdem.containsMouse ? janela.cartaoHover : janela.cartao; border.width: 1; border.color: janela.linha
-                Text { id: tOrdem; anchors.centerIn: parent; text: rasto.recentesPrimeiro ? "↓ Mais recentes primeiro" : "↓ Pela ordem do dia"; color: janela.texto; font.pixelSize: 12 }
-                MouseArea { id: maOrdem; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rasto.alternarOrdem() }
+                Text { id: tOrdem; anchors.centerIn: parent; text: cerebro.recentesPrimeiro ? "↓ Mais recentes primeiro" : "↓ Pela ordem do dia"; color: janela.texto; font.pixelSize: 12 }
+                MouseArea { id: maOrdem; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cerebro.alternarOrdem() }
             }
             Rectangle {
                 height: 36; radius: 18; width: periodos.width + 8
@@ -136,15 +136,15 @@ ApplicationWindow {
                         model: [12, 24, 48, 72]
                         Rectangle {
                             width: 58; height: 28; radius: 14
-                            color: rasto.horas === modelData ? janela.realce : "transparent"
+                            color: cerebro.horas === modelData ? janela.realce : "transparent"
                             Behavior on color { ColorAnimation { duration: 150 } }
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData + " h"
-                                color: rasto.horas === modelData ? "white" : janela.texto
+                                color: cerebro.horas === modelData ? "white" : janela.texto
                                 font.pixelSize: 12; font.weight: Font.Medium
                             }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: rasto.definirHoras(modelData) }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cerebro.definirHoras(modelData) }
                         }
                     }
                 }
@@ -165,7 +165,7 @@ ApplicationWindow {
         // a linha vertical do tempo
         Rectangle {
             x: 101; y: 0; width: 2; height: lista.height
-            visible: rasto.blocos.length > 0
+            visible: cerebro.blocos.length > 0
             gradient: Gradient {
                 GradientStop { position: 0; color: janela.realce }
                 GradientStop { position: 1; color: Qt.rgba(janela.realce.r, janela.realce.g, janela.realce.b, 0.05) }
@@ -177,12 +177,12 @@ ApplicationWindow {
             width: parent.width
             spacing: 0
             Repeater {
-                model: rasto.blocos
+                model: cerebro.blocos
                 delegate: Column {
                     id: bloco
                     required property var modelData
                     required property int index
-                    readonly property bool novoDia: index === 0 || rasto.blocos[index - 1].dia !== modelData.dia
+                    readonly property bool novoDia: index === 0 || cerebro.blocos[index - 1].dia !== modelData.dia
                     readonly property bool abertoB: janela.aberto(modelData.id)
                     width: lista.width
 
@@ -222,7 +222,7 @@ ApplicationWindow {
                             MouseArea {
                                 id: maBloco
                                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: if (bloco.modelData.filhos.length) janela.alternar(bloco.modelData.id); else rasto.abrir(bloco.modelData)
+                                onClicked: if (bloco.modelData.filhos.length) janela.alternar(bloco.modelData.id); else cerebro.abrir(bloco.modelData)
                             }
                             Image {
                                 x: 14; anchors.verticalCenter: parent.verticalCenter
@@ -242,7 +242,7 @@ ApplicationWindow {
                                 height: 28; width: tAbrirB.width + 24; radius: 14
                                 color: maAbrirB.containsMouse ? janela.realce : janela.realceSuave
                                 Text { id: tAbrirB; anchors.centerIn: parent; text: "Abrir"; font.pixelSize: 12; font.weight: Font.Medium; color: maAbrirB.containsMouse ? "white" : janela.realce }
-                                MouseArea { id: maAbrirB; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rasto.abrir(bloco.modelData) }
+                                MouseArea { id: maAbrirB; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cerebro.abrir(bloco.modelData) }
                             }
                             Text {
                                 id: seta
@@ -272,20 +272,20 @@ ApplicationWindow {
 
         // vazio / a carregar
         Column {
-            visible: rasto.blocos.length === 0
+            visible: cerebro.blocos.length === 0
             anchors.horizontalCenter: parent.horizontalCenter
             y: 80; spacing: 10
             width: Math.min(480, janela.width - 60)
-            Image { anchors.horizontalCenter: parent.horizontalCenter; source: "image://icone/carinaeos-rasto"; width: 72; height: 72; sourceSize: Qt.size(144, 144); opacity: 0.8 }
+            Image { anchors.horizontalCenter: parent.horizontalCenter; source: "image://icone/carinaeos-cerebro"; width: 72; height: 72; sourceSize: Qt.size(144, 144); opacity: 0.8 }
             Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-                text: rasto.aCarregar ? "A juntar o que fez…" : (procura.text ? "Nada encontrado com “" + procura.text + "”." : "Ainda não há nada aqui.")
+                text: cerebro.aCarregar ? "A juntar o que fez…" : (procura.text ? "Nada encontrado com “" + procura.text + "”." : "Ainda não há nada aqui.")
                 color: janela.texto; font.pixelSize: 16; font.weight: Font.DemiBold
             }
             Text {
-                visible: !rasto.aCarregar && !procura.text
+                visible: !cerebro.aCarregar && !procura.text
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-                text: "O Rasto anota as aplicações que abre, os sites, os documentos e os comandos do terminal. Fica tudo só neste computador."
+                text: "O Cérebro anota as aplicações que abre, os sites, os documentos e os comandos do terminal. Fica tudo só neste computador."
                 color: janela.suave; font.pixelSize: 13
             }
         }
@@ -304,7 +304,7 @@ ApplicationWindow {
         Timer { id: tempoAviso; interval: 3500; onTriggered: aviso.mostrar = false }
     }
     Connections {
-        target: rasto
+        target: cerebro
         function onAviso(t) { tAviso.text = t; aviso.mostrar = true; tempoAviso.restart() }
     }
 
@@ -315,7 +315,7 @@ ApplicationWindow {
         background: Rectangle { radius: 16; color: janela.cartao; border.width: 1; border.color: janela.linha }
         Column {
             width: parent.width; spacing: 10
-            Text { text: "Apagar o histórico do Rasto?"; color: janela.texto; font.pixelSize: 16; font.weight: Font.DemiBold }
+            Text { text: "Apagar o histórico do Cérebro?"; color: janela.texto; font.pixelSize: 16; font.weight: Font.DemiBold }
             Text {
                 width: parent.width; wrapMode: Text.WordWrap; color: janela.suave; font.pixelSize: 13
                 text: "Apaga as aplicações, os documentos abertos e os comandos anotados. O histórico dos navegadores fica nos navegadores (apaga-se lá)."
@@ -330,7 +330,7 @@ ApplicationWindow {
                 Rectangle {
                     height: 34; width: 100; radius: 17; color: "#e5484d"
                     Text { anchors.centerIn: parent; text: "Apagar"; color: "white"; font.pixelSize: 13; font.weight: Font.Medium }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { rasto.apagarTudo(); confirmar.close() } }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { cerebro.apagarTudo(); confirmar.close() } }
                 }
             }
         }

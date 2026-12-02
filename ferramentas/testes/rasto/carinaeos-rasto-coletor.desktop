@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Rasto (coletor)
-Comment=Anota as aplicações abertas para o Rasto (só neste computador)
-Exec=carinaeos-rasto --coletor
-NoDisplay=true
-X-GNOME-Autostart-enabled=true

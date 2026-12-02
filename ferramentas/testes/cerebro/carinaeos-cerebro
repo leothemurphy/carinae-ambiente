@@ -1,0 +1,5 @@
+#!/bin/sh
+# CarinaeOS — Cérebro: o histórico do computador em árvore.
+#   carinaeos-cerebro              abre a janela
+#   carinaeos-cerebro --coletor    o coletor (arranca sozinho com a sessão)
+exec python3 /usr/local/share/carinaeos/cerebro/cerebro.py "$@"

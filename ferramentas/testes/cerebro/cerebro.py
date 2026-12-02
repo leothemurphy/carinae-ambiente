@@ -1,10 +1,10 @@
 #!/usr/bin/python3
-"""CarinaeOS — Rasto: o histórico do computador em árvore (12, 24, 48 ou 72 horas).
+"""CarinaeOS — Cérebro: o histórico do computador em árvore (12, 24, 48 ou 72 horas).
 Cada aplicação aparece com o que fez lá dentro: os sites do navegador, os documentos, os comandos de
-cada janela do terminal. Um clique abre de novo — e isso também fica no Rasto.
+cada janela do terminal. Um clique abre de novo — e isso também fica no Cérebro.
 
-  carinaeos-rasto              abre a janela
-  carinaeos-rasto --coletor    o coletor (arranca sozinho com a sessão)
+  carinaeos-cerebro              abre a janela
+  carinaeos-cerebro --coletor    o coletor (arranca sozinho com a sessão)
 """
 import os
 import subprocess
@@ -54,7 +54,7 @@ def _tem(x):
     return bool(shutil.which(x))
 
 
-class Rasto(QObject):
+class Cerebro(QObject):
     mudou = Signal()
     aviso = Signal(str)
     _pronto = Signal(list, int)
@@ -88,7 +88,7 @@ class Rasto(QObject):
                     self._apps.recarregar_se_mudou()
                 b = D.arvore(h, apps=self._apps, recentes_primeiro=rp)
             except Exception as e:
-                print('rasto:', e, file=sys.stderr)
+                print('cerebro:', e, file=sys.stderr)
                 b = []
             self._pronto.emit(b, g)
         threading.Thread(target=t, daemon=True).start()
@@ -155,6 +155,11 @@ class Rasto(QObject):
                 correr(['gio', 'launch', app])
             else:
                 self.aviso.emit('Não sei como abrir esta aplicação de novo.')
+        elif tipo == 'media':
+            if alvo.startswith(('http://', 'https://')):
+                correr(['xdg-open', alvo])
+            elif app:
+                correr(['gio', 'launch', app])
         elif tipo in ('site', 'dominio'):
             correr(['gio', 'launch', app, alvo] if app else ['xdg-open', alvo])
         elif tipo == 'ficheiro':
@@ -173,7 +178,7 @@ class Rasto(QObject):
         elif tipo == 'janela':
             correr(['carinae-terminal', '--workdir', alvo] if _tem('carinae-terminal')
                    else ['x-terminal-emulator', '--working-directory=' + alvo])
-        # o que se abre aqui também fica no Rasto: daqui a pouco aparece
+        # o que se abre aqui também fica no Cérebro: daqui a pouco aparece
         QTimer.singleShot(4000, self.recarregar)
 
     @Slot(str)
@@ -196,21 +201,21 @@ class Rasto(QObject):
     @Slot()
     def apagarTudo(self):
         D.apagar_tudo()
-        self.aviso.emit('O histórico do Rasto foi apagado. (O histórico dos navegadores fica nos navegadores.)')
+        self.aviso.emit('O histórico do Cérebro foi apagado. (O histórico dos navegadores fica nos navegadores.)')
         self.recarregar()
 
 
 def main():
     QQuickStyle.setStyle('Basic')
     app = QGuiApplication(sys.argv)
-    app.setApplicationName('carinaeos-rasto')
-    app.setApplicationDisplayName('Rasto')
-    app.setDesktopFileName('carinaeos-rasto')
-    app.setWindowIcon(QIcon.fromTheme('carinaeos-rasto'))
-    r = Rasto()
+    app.setApplicationName('carinaeos-cerebro')
+    app.setApplicationDisplayName('Cérebro')
+    app.setDesktopFileName('carinaeos-cerebro')
+    app.setWindowIcon(QIcon.fromTheme('carinaeos-cerebro'))
+    r = Cerebro()
     motor = QQmlApplicationEngine()
     motor.addImageProvider('icone', Icones())
-    motor.rootContext().setContextProperty('rasto', r)
+    motor.rootContext().setContextProperty('cerebro', r)
     motor.load(os.path.join(AQUI, 'Main.qml'))
     if not motor.rootObjects():
         return 1

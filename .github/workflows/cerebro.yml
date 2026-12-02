@@ -1,9 +1,9 @@
-name: Rasto (histórico do PC em árvore)
+name: Cérebro (experimental: histórico do PC em árvore)
 on:
   push:
     paths:
-      - ferramentas/testes/rasto/**
-      - .github/workflows/rasto.yml
+      - ferramentas/testes/cerebro/**
+      - .github/workflows/cerebro.yml
   workflow_dispatch:
 jobs:
   testar:
@@ -16,18 +16,18 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
             python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick \
-            python3-pyside6.qtquickcontrols2 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            python3-pyside6.qtquickcontrols2 python3-dbus qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml-models qml6-module-qtqml-workerscript \
             qml6-module-qtcore qt6-svg-plugins fonts-inter adwaita-icon-theme procps coreutils >/dev/null
           mkdir -p /usr/share/carinaeos && cp -a dados/usr/share/carinaeos/comum /usr/share/carinaeos/
-          install -D -m644 ferramentas/testes/rasto/carinaeos-rasto.svg /usr/share/icons/hicolor/scalable/apps/carinaeos-rasto.svg
+          install -D -m644 ferramentas/testes/cerebro/carinaeos-cerebro.svg /usr/share/icons/hicolor/scalable/apps/carinaeos-cerebro.svg
       - name: O coletor e o terminal
-        run: bash ferramentas/testes/rasto/testar-coletor.sh $PWD/ferramentas/testes/rasto
+        run: bash ferramentas/testes/cerebro/testar-coletor.sh $PWD/ferramentas/testes/cerebro
       - name: A janela, com um dia a fingir
         run: |
           export QT_QPA_PLATFORM=offscreen HOME=$PWD/casa
-          python3 ferramentas/testes/rasto/fixtures.py $HOME
-          r=0; timeout 120 python3 ferramentas/testes/rasto/foto-rasto.py ferramentas/testes/rasto 2> erros.txt || r=$?
+          python3 ferramentas/testes/cerebro/fixtures.py $HOME
+          r=0; timeout 120 python3 ferramentas/testes/cerebro/foto-cerebro.py ferramentas/testes/cerebro 2> erros.txt || r=$?
           grep -v "^$" erros.txt | head -30 || true
           ! grep -E "\.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt
           exit $r

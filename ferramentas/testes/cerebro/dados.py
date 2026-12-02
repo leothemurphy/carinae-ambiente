@@ -1,11 +1,11 @@
 #!/usr/bin/python3
-"""CarinaeOS — Rasto: lê tudo o que ficou anotado e monta a árvore (aplicação → sites / ficheiros /
+"""CarinaeOS — Cérebro: lê tudo o que ficou anotado e monta a árvore (aplicação → sites / ficheiros /
 janelas do terminal → páginas / comandos). Usado pelo coletor (para gravar) e pela janela (para mostrar).
 
 Fontes (todas no seu computador; nada sai daqui):
-  ~/.local/share/carinaeos/rasto/eventos.jsonl   aplicações abertas/fechadas e ficheiros que receberam
-  ~/.local/share/carinaeos/rasto/terminal.tsv    comandos do terminal, com hora e pasta (por janela/aba)
-  ~/.local/share/carinaeos/rasto/abertos.tsv     o que se abriu com duplo clique (xdg-open)
+  ~/.local/share/carinaeos/cerebro/eventos.jsonl   aplicações abertas/fechadas e ficheiros que receberam
+  ~/.local/share/carinaeos/cerebro/terminal.tsv    comandos do terminal, com hora e pasta (por janela/aba)
+  ~/.local/share/carinaeos/cerebro/abertos.tsv     o que se abriu com duplo clique (xdg-open)
   ~/.local/share/recently-used.xbel              os documentos que as aplicações abriram e editaram
   o histórico dos navegadores (Chrome, Chromium, Brave, Edge, Vivaldi, Opera, Firefox), só lido
 """
@@ -22,12 +22,12 @@ import unicodedata
 import urllib.parse
 
 CASA = os.path.expanduser('~')
-PASTA = os.path.join(CASA, '.local/share/carinaeos/rasto')
+PASTA = os.path.join(CASA, '.local/share/carinaeos/cerebro')
 EVENTOS = os.path.join(PASTA, 'eventos.jsonl')
 TERMINAL = os.path.join(PASTA, 'terminal.tsv')
 ABERTOS = os.path.join(PASTA, 'abertos.tsv')
-CONFIG = os.path.join(CASA, '.config/carinaeos/rasto.json')
-PAUSA = os.path.join(CASA, '.config/carinaeos/rasto-pausa')
+CONFIG = os.path.join(CASA, '.config/carinaeos/cerebro.json')
+PAUSA = os.path.join(CASA, '.config/carinaeos/cerebro-pausa')
 MAX_HORAS = 72
 INTERVALO_BLOCO = 30 * 60        # mais de 30 min sem nada: começa outro bloco na árvore
 
@@ -109,6 +109,11 @@ PASTAS_APPS = ['/usr/share/applications', '/usr/local/share/applications', '~/.l
 PASTAS_COMUNS = {'/usr/bin', '/bin', '/usr/local/bin', '/usr/sbin', '/sbin', '/usr/games', '/usr/lib', '/usr/libexec',
                  '/usr/lib/x86_64-linux-gnu', '/opt', '/usr/share', '/usr/local/share'}
 INTERPRETES = {'python3', 'python', 'sh', 'bash', 'dash', 'env', 'perl', 'java', 'node', 'gjs', 'ruby'}
+# programas que muitas aplicações usam por dentro: nunca identificam uma aplicação (antes, um script do
+# SolidCraft com "exec /usr/bin/python3" fazia de qualquer coisa do python o SolidCraft)
+COMUNS = INTERPRETES | {'xdg-open', 'gio', 'flatpak', 'bwrap', 'pkexec', 'sudo', 'nohup', 'setsid', 'exec', 'electron',
+                        'zypak-wrapper', 'zypak-wrapper.sh', 'appimagelauncher', 'gtk-launch', 'dbus-launch',
+                        'systemd-run', 'snap', 'wine', 'mono', 'qemu', 'cat', 'true', 'false', 'test', 'echo'}
 
 
 class Apps:
@@ -172,6 +177,12 @@ class Apps:
         if f.startswith(('/var/lib/flatpak', os.path.expanduser('~/.local/share/flatpak'))):
             self.por_flatpak.setdefault(ident, a)
         exe = partes[0]
+        if os.path.basename(exe) in COMUNS:                 # ex.: Exec=python3 /opt/app/main.py
+            for x in partes[1:]:
+                if x.startswith('/'):
+                    self.por_exec.setdefault(x, a)
+                    break
+            return
         caminho = exe if exe.startswith('/') else shutil.which(exe) or ''
         self.por_exec.setdefault(os.path.basename(exe), a)
         if caminho:
@@ -184,12 +195,14 @@ class Apps:
                     self.por_pasta[pasta] = a
             # um script pequeno que corre outro programa (ex.: carinaeos-notas → python3 .../notas.py)
             try:
-                if os.path.getsize(real) < 20000:
+                if os.path.isfile(real) and os.path.getsize(real) < 20000:
                     txt = open(real, 'rb').read().decode('utf-8', 'ignore')
                     if txt.startswith('#!'):
                         for alvo in re.findall(r'(/[\w./+-]+\.(?:py|sh|js|jar))', txt):
                             self.por_exec.setdefault(alvo, a)
                         for alvo in re.findall(r'exec\s+(?:-a\s+\S+\s+)?"?(/[\w./+-]+)', txt):
+                            if os.path.basename(alvo) in COMUNS or re.match(r'python3\.\d+$', os.path.basename(alvo)):
+                                continue
                             self.por_exec.setdefault(os.path.basename(alvo), a)
                             p2 = os.path.dirname(os.path.realpath(alvo))
                             if p2 not in PASTAS_COMUNS:
@@ -219,7 +232,10 @@ class Apps:
         return None
 
     def de_nome(self, nome):
-        return self.por_nome.get(norm(nome)) or self.por_exec.get((nome or '').lower())
+        n = (nome or '').strip()
+        if not n or n.lower() in COMUNS:
+            return None
+        return self.por_nome.get(norm(n)) or self.por_exec.get(n.lower())
 
 
 # ------------------------------------------------------------------ ler as fontes
@@ -304,6 +320,7 @@ NAVEGADORES = [
      ['~/.config/microsoft-edge/*/History', '~/.var/app/com.microsoft.Edge/config/microsoft-edge/*/History']),
     ('Vivaldi', ['vivaldi', 'vivaldi-stable', 'com.vivaldi.Vivaldi'], ['~/.config/vivaldi/*/History']),
     ('Opera', ['opera', 'com.opera.Opera'], ['~/.config/opera/History']),
+    ('Carinae Tube', ['carinaeos-tube'], ['~/.local/share/carinaeos/tube/*/History']),
     ('Firefox', ['firefox', 'firefox-esr', 'org.mozilla.firefox'],
      ['~/.mozilla/firefox/*/places.sqlite', '~/.var/app/org.mozilla.firefox/.mozilla/firefox/*/places.sqlite']),
 ]
@@ -311,7 +328,7 @@ NAVEGADORES = [
 
 def _copia_sqlite(f):
     """Os navegadores trancam o histórico enquanto estão abertos: lê-se uma cópia (com o -wal)."""
-    d = tempfile.mkdtemp(prefix='rasto-')
+    d = tempfile.mkdtemp(prefix='cerebro-')
     destino = os.path.join(d, 'h.sqlite')
     shutil.copy2(f, destino)
     for ext in ('-wal', '-shm'):
@@ -437,6 +454,13 @@ def arvore(horas=24, agora=None, apps=None, recentes_primeiro=True):
                 if ident in abertas:
                     a, ini, _ = abertas[ident]
                     abertas[ident] = (a, ini, t)
+        elif e['tipo'] == 'tocar':
+            a = apps.por_id.get(e.get('app', '')) or apps.de_nome(e.get('leitor', '')) or \
+                dict(id='leitor:' + norm(e.get('leitor', '')), nome=e.get('leitor') or 'A tocar',
+                     icone='multimedia-player', desktop='')
+            sub = ' · '.join(x for x in (e.get('artista', ''), e.get('url', '')) if x)
+            reg(a, t, item=dict(t=t, tipo='media', titulo=e.get('titulo') or 'Sem título', sub=sub or 'A tocar',
+                                icone='media-playback-start', alvo=e.get('url', ''), app=a.get('desktop', '')))
         elif e['tipo'] == 'ficheiro':
             a = app_ou_falso(e['app'], '', '')
             reg(a, t, item=dict(t=t, tipo='ficheiro', titulo=os.path.basename(e['caminho']), sub=onde(e['caminho']),
@@ -447,9 +471,12 @@ def arvore(horas=24, agora=None, apps=None, recentes_primeiro=True):
 
     # 2. documentos abertos/editados pelas aplicações
     for d in ler_documentos(desde):
-        a = apps.de_nome(d['app']) or (apps.de_processo(d['exec'].split()[:1] or ['']) if d['exec'] else None)
-        if not a:
-            a = dict(id='app:' + norm(d['app']), nome=d['app'] or 'Ficheiros', icone='document-open', desktop='')
+        prog = d['exec'].strip().strip("'\"").split()[:1]
+        a = apps.de_nome(d['app']) or (apps.de_processo(prog) if prog and prog[0] not in COMUNS else None)
+        if not a and (not d['app'] or d['app'].lower() in COMUNS or re.match(r'python3\.\d+$', d['app'].lower())):
+            a = dict(id='outros-ficheiros', nome='Outros ficheiros abertos', icone='document-open', desktop='')
+        elif not a:
+            a = dict(id='app:' + norm(d['app']), nome=d['app'], icone='document-open', desktop='')
         reg(a, d['t'], item=dict(t=d['t'], tipo='ficheiro', titulo=os.path.basename(d['caminho']),
                                  sub=onde(d['caminho']) + (' · %d vezes' % d['vezes'] if d['vezes'] > 1 else ''),
                                  icone=icone_ficheiro(d['caminho']), alvo=d['caminho'], app=a.get('desktop', '')))
@@ -514,6 +541,7 @@ def _bloco(a, ini, fim, itens):
     sites = [i for i in itens if i['tipo'] == 'site']
     cmds = [i for i in itens if i['tipo'] == 'comando']
     fich = [i for i in itens if i['tipo'] == 'ficheiro']
+    media = [i for i in itens if i['tipo'] == 'media']
     # sites: por domínio (na ordem em que se entrou); um domínio com uma página só fica direto
     por_dom = {}
     for s in sites:
@@ -541,9 +569,11 @@ def _bloco(a, ini, fim, itens):
     for f in fich:
         ult[f['alvo']] = f
     filhos += [_folha(f) for f in ult.values()]
+    filhos += [_folha(m) for m in media]
     filhos.sort(key=lambda f: f['t'])
     partes = []
-    for n, s1, s2 in ((len(sites), 'site', 'sites'), (len(ult), 'ficheiro', 'ficheiros'), (len(cmds), 'comando', 'comandos')):
+    for n, s1, s2 in ((len(sites), 'site', 'sites'), (len(ult), 'ficheiro', 'ficheiros'), (len(cmds), 'comando', 'comandos'),
+                      (len(media), 'vídeo/música', 'vídeos/músicas')):
         if n:
             partes.append('%d %s' % (n, s1 if n == 1 else s2))
     dur = fim - ini

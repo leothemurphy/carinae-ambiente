@@ -1,12 +1,12 @@
 #!/usr/bin/python3
-"""Rasto sem ecrã: casa a fingir, abre a janela, expande ramos e tira fotos (base64 entre @foto/@fim).
-Uso: HOME=... foto-rasto.py PASTA_RASTO"""
+"""Cérebro sem ecrã: casa a fingir, abre a janela, expande ramos e tira fotos (base64 entre @foto/@fim).
+Uso: HOME=... foto-cerebro.py PASTA_CEREBRO"""
 import base64, os, sys, time
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 pasta = os.path.abspath(sys.argv[1])
 sys.argv = [sys.argv[0]]
 sys.path.insert(0, pasta)
-import rasto as R  # noqa: E402
+import cerebro as R  # noqa: E402
 from PySide6.QtCore import QBuffer, QIODevice, QMetaObject, Q_ARG  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
@@ -14,10 +14,10 @@ from PySide6.QtQuickControls2 import QQuickStyle  # noqa: E402
 
 QQuickStyle.setStyle('Basic')
 app = QGuiApplication(sys.argv)
-r = R.Rasto()
+r = R.Cerebro()
 motor = QQmlApplicationEngine()
 motor.addImageProvider('icone', R.Icones())
-motor.rootContext().setContextProperty('rasto', r)
+motor.rootContext().setContextProperty('cerebro', r)
 motor.load(os.path.join(pasta, 'Main.qml'))
 assert motor.rootObjects(), 'a janela não carregou'
 w = motor.rootObjects()[0]
@@ -58,6 +58,10 @@ nomes = [x['titulo'] for x in b]
 print('  ', nomes)
 ok('Google Chrome' in nomes and 'Terminal' in nomes and 'LibreOffice Calc' in nomes, 'Chrome, Terminal e LibreOffice')
 tirar('fechado')
+ok('SolidCraft' not in nomes, 'o SolidCraft não aparece (não foi aberto)')
+ok('Carinae Tube' in nomes, 'o Carinae Tube aparece com os vídeos')
+tu = next((x for x in b if x['titulo'] == 'Carinae Tube'), None)
+ok(tu and any('montar um PC' in f['titulo'] for f in tu['filhos']), 'o vídeo que se viu')
 ch = next(x for x in b if x['titulo'] == 'Google Chrome')
 alternar(ch['id'])
 gh = next(f for f in ch['filhos'] if f['titulo'] == 'github.com')
@@ -65,8 +69,7 @@ alternar(gh['id'])
 te = next(x for x in b if x['titulo'] == 'Terminal')
 alternar(te['id'])
 alternar(te['filhos'][0]['id'])
-lo = next(x for x in b if x['titulo'] == 'LibreOffice Calc')
-alternar(lo['id'])
+alternar(tu['id'])
 tirar('aberto')
 rolo = w.findChild(object, 'rolo')
 r.procurar('github')

@@ -1,5 +1,0 @@
-#!/bin/sh
-# CarinaeOS — Rasto: o histórico do computador em árvore.
-#   carinaeos-rasto              abre a janela
-#   carinaeos-rasto --coletor    o coletor (arranca sozinho com a sessão)
-exec python3 /usr/local/share/carinaeos/rasto/rasto.py "$@"

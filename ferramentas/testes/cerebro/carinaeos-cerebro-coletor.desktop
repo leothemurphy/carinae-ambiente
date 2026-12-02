@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Cérebro (coletor)
+Comment=Anota as aplicações abertas para o Cérebro (só neste computador)
+Exec=carinaeos-cerebro --coletor
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

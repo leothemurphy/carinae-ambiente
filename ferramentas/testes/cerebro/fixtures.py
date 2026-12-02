@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Rasto: uma casa a fingir (HOME) com um dia de uso: Chrome com sites, LibreOffice com planilhas,
+"""Cérebro: uma casa a fingir (HOME) com um dia de uso: Chrome com sites, LibreOffice com planilhas,
 terminal com duas janelas, ficheiros abertos com duplo clique. Uso: fixtures.py PASTA_HOME"""
 import json, os, sqlite3, sys, time
 H = sys.argv[1]
@@ -11,7 +11,15 @@ for ident, nome, exe, icone in (('google-chrome', 'Google Chrome', '/usr/bin/goo
                                 ('carinaeos-arquivos', 'Documentos', 'carinaeos-arquivos %U', 'system-file-manager')):
     open('%s/.local/share/applications/%s.desktop' % (H, ident), 'w').write(
         '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\n' % (nome, exe, icone))
-R = H + '/.local/share/carinaeos/rasto'
+# o caso do SolidCraft: um script que corre o python3 não pode fazer do python3 o SolidCraft
+os.makedirs(H + '/bin', exist_ok=True)
+open(H + '/bin/solidcraft', 'w').write('#!/bin/sh\nexec /usr/bin/python3 /opt/solidcraft/main.py "$@"\n')
+os.chmod(H + '/bin/solidcraft', 0o755)
+open(H + '/.local/share/applications/solidcraft.desktop', 'w').write(
+    '[Desktop Entry]\nType=Application\nName=SolidCraft\nExec=%s/bin/solidcraft %%F\nIcon=applications-engineering\n' % H)
+open(H + '/.local/share/applications/carinaeos-tube.desktop', 'w').write(
+    '[Desktop Entry]\nType=Application\nName=Carinae Tube\nExec=carinaeos-tube\nIcon=carinaeos-tube\n')
+R = H + '/.local/share/carinaeos/cerebro'
 os.makedirs(R, exist_ok=True)
 ev = []
 def e(t, **k): ev.append(dict(t=agora - t, **k))
@@ -23,6 +31,8 @@ for n in ('Orçamento 2027.ods', 'Contas da casa.xlsx'):
 e(4990, tipo='ficheiro', app='libreoffice-calc', caminho=H + '/Documentos/Orçamento 2027.ods')
 e(3000, tipo='fechou', app='libreoffice-calc')
 e(2400, tipo='abriu', app='carinae-terminal', nome='Terminal', icone='utilities-terminal')
+e(900, tipo='tocar', leitor='Carinae Tube', app='carinaeos-tube', titulo='Como montar um PC gamer em 2026', artista='Canal do Zé', url='')
+e(600, tipo='tocar', leitor='Carinae Tube', app='carinaeos-tube', titulo='Lo-fi para trabalhar', artista='Lofi Girl', url='')
 e(300, tipo='batida', apps=['carinae-terminal', 'google-chrome'])
 open(R + '/eventos.jsonl', 'w').write(''.join(json.dumps(x, ensure_ascii=False) + '\n' for x in ev))
 term = [(2300, 111, '/usr/bin/carinae-terminal', H + '/Documentos', 'ls -la'),
@@ -55,6 +65,10 @@ x = '''<?xml version="1.0" encoding="UTF-8"?>
 <bookmark href="file://%s/Documentos/Contas%%20da%%20casa.xlsx" added="2026-01-01T00:00:00Z" modified="%s" visited="%s">
 <info><metadata owner="http://freedesktop.org"><bookmark:applications>
 <bookmark:application name="LibreOffice Calc" exec="&apos;libreoffice --calc %%u&apos;" modified="%s" count="3"/>
-</bookmark:applications></metadata></info></bookmark></xbel>''' % ((H,) + (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(agora - 4500)),) * 3)
+</bookmark:applications></metadata></info></bookmark>
+<bookmark href="file://%s/Documentos/peca.3mf" added="2026-01-01T00:00:00Z" modified="%s" visited="%s">
+<info><metadata owner="http://freedesktop.org"><bookmark:applications>
+<bookmark:application name="python3" exec="&apos;python3 %%u&apos;" modified="%s" count="1"/>
+</bookmark:applications></metadata></info></bookmark></xbel>''' % (((H,) + (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(agora - 4500)),) * 3) * 2)
 open(H + '/.local/share/recently-used.xbel', 'w').write(x)
 print('casa a fingir pronta:', H)
