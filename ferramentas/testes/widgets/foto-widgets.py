@@ -116,7 +116,12 @@ print('   botões carregados:', jog.carregou)
 # notas: escrever
 QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, QPoint(40 + 60, 420 + 80))
 esperar(0.2)
-QTest.keyClicks(w, 'Comprar pão e leite')
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import QEvent
+for ch in 'Comprar pão e leite':
+    for t in (QEvent.KeyPress, QEvent.KeyRelease):
+        QGuiApplication.sendEvent(w, QKeyEvent(t, 0, Qt.NoModifier, ch))
+    esperar(0.01)
 esperar(1.2)
 fn = os.path.join(cfg, 'widgets', 'notas-notas-a.txt')
 ok(os.path.exists(fn) and open(fn).read() == 'Comprar pão e leite', 'a nota ficou guardada: %r' % (open(fn).read() if os.path.exists(fn) else None))
