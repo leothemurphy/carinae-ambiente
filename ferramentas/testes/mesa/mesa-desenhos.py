@@ -23,7 +23,8 @@ def tema():
         kde = QSettings(os.path.expanduser("~/.config/kdeglobals"), QSettings.IniFormat)
         t = kde.value("Icons/Theme") or "WhiteSur-dark"
         QIcon.setThemeName(str(t))
-    QIcon.setFallbackThemeName("hicolor")
+    # se o tema não tiver o ícone, procura-se no Adwaita (vem com o sistema) e por fim no hicolor
+    QIcon.setFallbackThemeName("Adwaita" if os.path.isdir("/usr/share/icons/Adwaita") else "hicolor")
 
 
 def miniatura(caminho, lado):
@@ -62,8 +63,10 @@ def desenhar(item, w, h, destino):
     if not feito:
         nome = item.get("i") or "text-x-generic"
         ic = QIcon(nome) if nome.startswith("/") else QIcon.fromTheme(nome)
-        if ic.isNull():
-            ic = QIcon.fromTheme("text-x-generic")
+        for alt in (nome + "-symbolic", "text-x-generic", "text-x-generic-symbolic"):
+            if not ic.isNull():
+                break
+            ic = QIcon.fromTheme(alt)
         if not ic.isNull():
             p.drawPixmap((w - 64) // 2, 6, ic.pixmap(QSize(64, 64), 2.0).scaled(
                 64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation))
