@@ -391,6 +391,9 @@ Item {
             readonly property int fQuantos: levar.length
             readonly property string fIcone: icone.eAtalho && icone.infoAtalho ? icone.infoAtalho.icone : mesa.iconePara(icone.fileName, icone.fileIsDir)
             readonly property bool fImagem: mesa.eImagem(icone.fileName)
+            Drag.onDragStarted: mesa.registar("arrastar " + icone.fileName + " começou; desenho: " +
+                (Drag.imageSource.toString() !== "" ? Drag.imageSource.toString() : "nenhum") +
+                (mesa.semDesenho ? " (modo sem desenho)" : "") + (mesa.wayland ? " [wayland]" : " [x11]"))
             Drag.onDragFinished: (acao) => mesa.registar("arrastar " + icone.fileName + " acabou: " +
                 (acao === Qt.MoveAction ? "movido" : acao === Qt.CopyAction ? "copiado" : "ninguém aceitou"))
             Drag.hotSpot.x: width / 2
@@ -485,6 +488,8 @@ Item {
                 onContainsMouseChanged: if (containsMouse && !mesa.semDesenho)
                     corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
                 onPressed: (ev) => {
+                    if (!icone.imagem && !mesa.semDesenho)
+                        corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
                     // carregar num que já está escolhido não desfaz a escolha (para arrastar vários)
                     if (ev.button === Qt.LeftButton && !(ev.modifiers & Qt.ControlModifier) && !icone.escolhido)
                         mesa.escolher(icone.fileName, false);
