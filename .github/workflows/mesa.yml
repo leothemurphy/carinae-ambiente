@@ -1,0 +1,36 @@
+name: Ícones da área de trabalho (Mesa)
+on:
+  push:
+    paths:
+      - ferramentas/testes/mesa/**
+      - .github/workflows/mesa.yml
+  workflow_dispatch:
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pacotes
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick python3-pyside6.qttest \
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-controls \
+            qml6-module-qtquick-templates qml6-module-qt-labs-folderlistmodel qml6-module-qtqml-models qt6-svg-plugins \
+            qt6-declarative-dev-tools imagemagick fonts-inter >/dev/null
+      - name: Ligar no Fundo.qml (o do PC e o da ISO) e ver a sintaxe
+        run: |
+          cd ferramentas/testes/mesa
+          for f in Fundo-pc-x11.qml Fundo-sistema-wl.qml; do
+            cp $f /tmp/$f; python3 ligar-mesa.py /tmp/$f; /usr/lib/qt6/bin/qmlformat /tmp/$f > /dev/null && echo "ok sintaxe: $f"
+            python3 ligar-mesa.py /tmp/$f --tirar; cmp $f /tmp/$f && echo "ok tirar: $f"
+          done
+          /usr/lib/qt6/bin/qmlformat Mesa.qml > /dev/null && echo "ok sintaxe: Mesa.qml"
+      - name: Ícones, arrastar, largar, mudar o nome
+        run: |
+          export QT_QPA_PLATFORM=offscreen HOME=$PWD/casa; mkdir -p $HOME
+          r=0; timeout 90 python3 ferramentas/testes/mesa/foto-mesa.py ferramentas/testes/mesa 2> erros.txt || r=$?
+          grep -v "^$" erros.txt | head -30 || true
+          ! grep -E "Mesa.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt
+          exit $r
