@@ -21,6 +21,7 @@ Item {
     // cada ecrã tem os seus ícones; o que não tem ecrã guardado (ou é de um ecrã desligado) vai para o principal
     readonly property string ecra: fundo && fundo.ecra ? fundo.ecra.name : ""
     readonly property bool principal: fundo ? fundo.principal : true
+    readonly property bool wayland: Qt.platform.pluginName.indexOf("wayland") >= 0
     readonly property string ficheiroConf: Sistema.casa + "/.config/carinaeos/mesa.json"
     property var conf: ({})
     readonly property bool mostrar: conf.mostrar !== false
@@ -63,6 +64,11 @@ Item {
         gravarConf(c);
     }
     function caminho(nome) { return pasta + "/" + nome; }
+    // registo pequeno do arrastar/largar, para se ver o que aconteceu (~/.cache/carinaeos/mesa.log)
+    function registar(t) {
+        Sistema.correr("mkdir -p \"$HOME/.cache/carinaeos\"; printf '%s %s\\n' \"$(date +%T)\" " + q(ecra + ": " + t)
+                       + " >> \"$HOME/.cache/carinaeos/mesa.log\"", function () {});
+    }
     function q(t) { return Areas.aspas(t); }
 
     // ---- onde fica cada ícone: o lugar guardado, ou o primeiro livre (em colunas, de cima para baixo)
@@ -157,6 +163,7 @@ Item {
     }
     // largar ficheiros vindos de fora: no mesmo disco move, noutro copia; nunca por cima de outro
     function receber(urls, x, y, destino) {
+        registar("largado em " + Math.round(x) + "," + Math.round(y) + (destino ? " (pasta " + destino + ")" : "") + ": " + urls.length + " item(s)");
         const dentro = destino && destino !== pasta;          // largado em cima de uma pasta da mesa
         const alvo = dentro ? destino : pasta;
         const caminhos = [], daqui = [];
@@ -301,7 +308,11 @@ Item {
             Drag.proposedAction: Qt.MoveAction
             Drag.mimeData: ({ "text/uri-list": "file://" + encodeURI(icone.filePath) + "\r\n",
                               "text/plain": icone.filePath })
-            Drag.imageSource: icone.imagem ? icone.imagem.url : ""
+            // no Wayland o desenho que acompanha o rato ficava por baixo do rato e "apanhava" o largar
+            // (o gestor de janelas entregava-o ao próprio desenho): lá vai só o cursor
+            Drag.imageSource: mesa.wayland || !icone.imagem ? "" : icone.imagem.url
+            Drag.onDragFinished: (acao) => mesa.registar("arrastar " + icone.fileName + " acabou: " +
+                (acao === Qt.MoveAction ? "movido" : acao === Qt.CopyAction ? "copiado" : "ninguém aceitou"))
             Drag.hotSpot.x: width / 2
             Drag.hotSpot.y: 36
 
@@ -322,7 +333,7 @@ Item {
                 sourceSize: Qt.size(120, 120)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                cache: false
+                cache: true
             }
             C.Icon {
                 visible: !mini.visible
@@ -388,7 +399,7 @@ Item {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 // o desenho para o arrastar prepara-se quando o rato passa por cima (já está pronto ao arrastar)
-                onContainsMouseChanged: if (containsMouse && !icone.imagem)
+                onContainsMouseChanged: if (containsMouse && !icone.imagem && !mesa.wayland)
                     corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
                 onClicked: (ev) => {
                     mesa.escolhido = icone.fileName;
