@@ -212,9 +212,10 @@ Item {
         if (!caminhos.length) return;
         let script = "d=" + q(alvo) + "; for f in";
         for (const p of caminhos) script += " " + q(p);
-        script += "; do b=$(basename \"$f\"); a=\"$d/$b\"; i=2; while [ -e \"$a\" ]; do "
+        script += "; do c=; mkdir -p \"$HOME/.cache/carinaeos\"; b=$(basename \"$f\"); a=\"$d/$b\"; i=2; while [ -e \"$a\" ]; do "
                 + "case \"$b\" in *.*) a=\"$d/${b%.*} ($i).${b##*.}\";; *) a=\"$d/$b ($i)\";; esac; i=$((i+1)); done; "
-                + "if [ \"$(stat -c %d \"$f\" 2>/dev/null)\" = \"$(stat -c %d \"$d\")\" ]; then mv -n \"$f\" \"$a\"; else cp -rn \"$f\" \"$a\"; fi; "
+                + "if [ \"$(stat -c %d \"$f\" 2>/dev/null)\" = \"$(stat -c %d \"$d\")\" ]; then mv -n \"$f\" \"$a\" && c=movido; else cp -rn \"$f\" \"$a\" && c=copiado; fi; "
+                + "printf '%s %s   %s: %s -> %s\\n' \"$(date +%T)\" " + q(ecra) + " \"${c:-FALHOU}\" \"$f\" \"$a\" >> \"$HOME/.cache/carinaeos/mesa.log\"; "
                 + "basename \"$a\"; done";
         Sistema.correr(script, function (saida) {
             if (dentro) return;

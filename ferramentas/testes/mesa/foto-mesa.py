@@ -152,6 +152,7 @@ tirar('depois')
 QMetaObject.invokeMethod(mesa, 'alternar'); esperar(0.4)
 ok(conf().get('mostrar') is False, 'esconder os ícones (guardado)')
 tirar('escondido')
+print('   registo:', open(os.path.join(casa, '.cache/carinaeos/mesa.log')).read()[-600:] if os.path.exists(os.path.join(casa, '.cache/carinaeos/mesa.log')) else '-')
 print('falhas: %d' % falhas)
 del m
 sys.exit(1 if falhas else 0)
