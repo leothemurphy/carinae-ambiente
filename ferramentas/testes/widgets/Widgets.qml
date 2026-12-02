@@ -184,6 +184,15 @@ Item {
     // ---- escolher um widget novo (botão direito no papel de parede → Adicionar widget…) -------------
     function escolher() { escolha.visible = true; }
 
+    // um clique no papel de parede (fora dos widgets) larga o teclado de uma nota ou tarefa
+    TapHandler {
+        acceptedButtons: Qt.LeftButton
+        gesturePolicy: TapHandler.DragThreshold
+        onTapped: (ev) => {
+            const c = widgets.childAt(ev.position.x, ev.position.y);
+            if (!c || c.wid === undefined) widgets.forceActiveFocus();
+        }
+    }
     // lembra onde foi o botão direito (o widget novo aparece aí); não fica com o clique
     MouseArea {
         anchors.fill: parent
@@ -283,7 +292,7 @@ Item {
                 width: 26; height: 26
                 anchors.right: parent.right; anchors.bottom: parent.bottom
                 z: 5
-                visible: !cartao.editando && (sobre.hovered || puxar.pressed)
+                visible: sobre.hovered || puxar.pressed
                 Canvas {
                     anchors.fill: parent; anchors.margins: 7
                     onPaint: {
