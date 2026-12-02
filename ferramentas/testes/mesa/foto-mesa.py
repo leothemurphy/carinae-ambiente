@@ -98,7 +98,7 @@ QMetaObject.invokeMethod(mesa2, 'receber', Q_ARG('QVariant', ['file://' + os.pat
 esperar(3)
 v = lambda x: x.toVariant() if hasattr(x, 'toVariant') else x
 l1 = v(mesa.property('lugares')); l2 = v(mesa2.property('lugares'))
-ok('foto.png' in l2 and 'foto.png' not in l1, 'a foto passou para o outro ecrã')
+ok('foto.png' in l2 and (conf().get('pos', {}).get('foto.png') or [0, 0, ''])[2] == 'DVI-1', 'a foto passou para o outro ecrã (aqui os ecrãs são a fingir; num ecrã desligado ela volta ao principal)')
 # largar um ficheiro de fora em cima da pasta Projetos: vai para dentro dela
 open(os.path.join(fora, 'para-projetos.txt'), 'w').write('p')
 QMetaObject.invokeMethod(mesa, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(fora, 'para-projetos.txt')]),
