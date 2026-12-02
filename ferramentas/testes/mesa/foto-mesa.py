@@ -120,6 +120,33 @@ QMetaObject.invokeMethod(mesa, 'mudarNome', Q_ARG('QVariant', 'notas da reunião
 ok(os.path.exists(os.path.join(mesa_dir, 'ata.txt')), 'mudar o nome')
 QMetaObject.invokeMethod(mesa, 'novaPasta', Q_ARG('QVariant', None), Q_ARG('QVariant', None)); esperar(0.8)
 ok(os.path.isdir(os.path.join(mesa_dir, 'Nova pasta')), 'nova pasta')
+# o laço: arrastar no papel de parede escolhe os ícones que toca
+lg = v2(mesa.property('lugares'))
+alvo = [n for n in ('Orçamento 2027.ods', 'Projetos') if n in lg]
+xs = [lg[n][0] for n in alvo]; ys = [lg[n][1] for n in alvo]
+a = QPoint(min(xs) - 4, min(ys) - 4) if False else QPoint(int(min(xs)) + 20, int(min(ys)) + 20)
+# começa num sítio vazio (à direita de tudo) e vai até cobrir os dois
+inicio = QPoint(1000, 700)
+QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, inicio); esperar(0.05)
+fim = QPoint(int(min(xs)) + 30, int(min(ys)) + 30)
+for k in range(1, 16):
+    QTest.mouseMove(w, QPoint(int(inicio.x() + (fim.x() - inicio.x()) * k / 15), int(inicio.y() + (fim.y() - inicio.y()) * k / 15))); esperar(0.01)
+tirar('laco')
+QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, fim); esperar(0.3)
+esc = v2(mesa.property('escolhidos'))
+ok(all(esc.get(n) for n in alvo) and len(esc) >= 2, 'o laço escolheu vários: %s' % sorted(esc))
+# largar vários juntos: guardam a posição uns dos outros
+QMetaObject.invokeMethod(mesa, 'escolher', Q_ARG('QVariant', 'ata.txt'), Q_ARG('QVariant', False))
+QMetaObject.invokeMethod(mesa, 'escolher', Q_ARG('QVariant', 'contrato.pdf'), Q_ARG('QVariant', True))
+mesa.setProperty('ancoraLargar', 'contrato.pdf')
+antes = {n: list(v2(mesa.property('lugares'))[n]) for n in ('ata.txt', 'contrato.pdf')}
+QMetaObject.invokeMethod(mesa, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(mesa_dir, n) for n in ('ata.txt', 'contrato.pdf')]),
+                         Q_ARG('QVariant', 700), Q_ARG('QVariant', 400), Q_ARG('QVariant', ''))
+esperar(0.5)
+depois = v2(mesa.property('lugares'))
+dx = depois['ata.txt'][0] - depois['contrato.pdf'][0]; dy = depois['ata.txt'][1] - depois['contrato.pdf'][1]
+ok(depois['contrato.pdf'] == [700 - 49, 400 - 36] and [dx, dy] == [antes['ata.txt'][0] - antes['contrato.pdf'][0], antes['ata.txt'][1] - antes['contrato.pdf'][1]],
+   'vários juntos: o arrastado fica debaixo do ponteiro e os outros à volta, como estavam')
 tirar('depois')
 QMetaObject.invokeMethod(mesa, 'alternar'); esperar(0.4)
 ok(conf().get('mostrar') is False, 'esconder os ícones (guardado)')

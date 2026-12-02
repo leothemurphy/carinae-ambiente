@@ -28,7 +28,19 @@ Item {
     property var conf: ({})
     readonly property bool mostrar: conf.mostrar !== false
     property string pasta: ""                // a pasta "Área de trabalho" (xdg-user-dir DESKTOP)
-    property string escolhido: ""            // o nome do ícone escolhido
+    property string escolhido: ""            // o último ícone escolhido (para mudar o nome)
+    property var escolhidos: ({})            // nome -> true: os ícones escolhidos (um clique, Ctrl, ou o laço)
+    function eEscolhido(n) { return escolhidos[n] === true; }
+    function escolher(n, juntar) {
+        const e = juntar ? Object.assign({}, escolhidos) : {};
+        if (juntar && e[n]) delete e[n]; else e[n] = true;
+        escolhidos = e;
+        escolhido = n;
+    }
+    function nomesEscolhidos(n) {           // os escolhidos; se o ícone n não está entre eles, só ele
+        if (n && !escolhidos[n]) return [n];
+        return Object.keys(escolhidos);
+    }
     property string aMudarNome: ""
     property var largadoEm: ({})             // nome -> [x, y] do que se largou agora (para ficar onde caiu)
 
@@ -131,11 +143,15 @@ Item {
         Sistema.executar("carinaeos-arquivos " + q(caminho(nome)) + " || xdg-open " + q(pasta));
     }
     function paraOLixo(nome) {
-        Sistema.correr("gio trash " + q(caminho(nome)), function () {});
-        if (escolhido === nome) escolhido = "";
+        let c = "gio trash";
+        for (const n of nomesEscolhidos(nome)) c += " " + q(caminho(n));
+        Sistema.correr(c, function () {});
+        escolhidos = {}; escolhido = "";
     }
+    function abrirEscolhidos(nome) { for (const n of nomesEscolhidos(nome)) abrir(n); }
     function copiarCaminho(nome) {
-        Sistema.correr("p=" + q(caminho(nome)) + "; if [ -n \"$WAYLAND_DISPLAY\" ] && command -v wl-copy >/dev/null; "
+        const todos = nomesEscolhidos(nome).map(n => caminho(n)).join("\n");
+        Sistema.correr("p=" + q(todos) + "; if [ -n \"$WAYLAND_DISPLAY\" ] && command -v wl-copy >/dev/null; "
                        + "then printf %s \"$p\" | wl-copy; else printf %s \"$p\" | xclip -selection clipboard; fi", function () {});
     }
     function comecarNome(nome) {
@@ -164,6 +180,7 @@ Item {
         });
     }
     // largar ficheiros vindos de fora: no mesmo disco move, noutro copia; nunca por cima de outro
+    property string ancoraLargar: ""         // o ícone que ia debaixo do ponteiro (os outros vão à volta dele)
     function receber(urls, x, y, destino) {
         registar("largado em " + Math.round(x) + "," + Math.round(y) + (destino ? " (pasta " + destino + ")" : "") + ": " + urls.length + " item(s)");
         const dentro = destino && destino !== pasta;          // largado em cima de uma pasta da mesa
@@ -180,7 +197,14 @@ Item {
         // os ícones da própria mesa (deste ou de outro ecrã): só mudam de lugar
         if (daqui.length) {
             const p = Object.assign({}, conf.pos || {});
-            daqui.forEach((n, i) => { p[n] = lugarEm(x, y, i); });
+            const ancora = ancoraLargar && daqui.indexOf(ancoraLargar) >= 0 && p[ancoraLargar] ? emPixeis(p[ancoraLargar]) : null;
+            const base = lugarEm(x, y, 0);
+            daqui.forEach((n, i) => {
+                if (ancora && p[n]) {
+                    const q0 = emPixeis(p[n]);
+                    p[n] = [base[0] + q0[0] - ancora[0], base[1] + q0[1] - ancora[1], ecra, "p"];
+                } else p[n] = lugarEm(x, y, i);
+            });
             const cf = Object.assign({}, conf); cf.pos = p; gravarConf(cf);
         }
         if (!caminhos.length) return;
@@ -260,6 +284,45 @@ Item {
         gravarConf(cf);
     })
 
+    // ---- o laço (selecionar com o rato): por baixo dos ícones; o botão direito continua no papel de parede
+    MouseArea {
+        id: laco
+        anchors.fill: parent
+        enabled: mesa.mostrar
+        acceptedButtons: Qt.LeftButton
+        property point inicio
+        property bool aDesenhar: false
+        property var antes: ({})
+        onPressed: (ev) => {
+            inicio = Qt.point(ev.x, ev.y);
+            aDesenhar = false;
+            antes = (ev.modifiers & Qt.ControlModifier) ? Object.assign({}, mesa.escolhidos) : {};
+        }
+        onPositionChanged: (ev) => {
+            if (!aDesenhar && Math.abs(ev.x - inicio.x) + Math.abs(ev.y - inicio.y) < 6) return;
+            aDesenhar = true;
+            caixa.x = Math.min(inicio.x, ev.x); caixa.y = Math.min(inicio.y, ev.y);
+            caixa.width = Math.abs(ev.x - inicio.x); caixa.height = Math.abs(ev.y - inicio.y);
+            const e = Object.assign({}, antes);
+            for (const n in mesa.lugares) {
+                const q = mesa.lugares[n];
+                // a parte visível de um ícone: o desenho e o nome
+                const ix = q[0] + 8, iy = q[1] + 4, iw = mesa.celL - 22, ih = mesa.celA - 20;
+                if (ix < caixa.x + caixa.width && ix + iw > caixa.x && iy < caixa.y + caixa.height && iy + ih > caixa.y) e[n] = true;
+            }
+            mesa.escolhidos = e;
+        }
+        onReleased: aDesenhar = false
+        onClicked: (ev) => { if (!aDesenhar && !(ev.modifiers & Qt.ControlModifier)) { mesa.escolhidos = {}; mesa.escolhido = ""; } }
+        Rectangle {
+            id: caixa
+            visible: laco.aDesenhar
+            color: Qt.rgba(0.49, 0.30, 1, 0.18)
+            border.color: Qt.rgba(0.78, 0.68, 1, 0.95); border.width: 1
+            radius: 3
+        }
+    }
+
     // largar coisas vindas de fora (Documentos, navegador, outra pasta…)
     DropArea {
         anchors.fill: parent
@@ -269,6 +332,7 @@ Item {
         onPositionChanged: (ev) => mesa.seguir(ev.source, ev.x, ev.y)
         onExited: mesa.fonte = null
         onDropped: (ev) => {
+            mesa.ancoraLargar = mesa.fonte ? mesa.fonte.fFicheiro : "";
             mesa.fonte = null;
             if (!ev.hasUrls) return;
             mesa.receber(ev.urls, ev.x, ev.y, "");
@@ -286,7 +350,7 @@ Item {
             readonly property var lugar: mesa.lugares[fileName] || [mesa.margemX, mesa.topo]
             visible: mesa.lugares[fileName] !== undefined
             property var imagem: null           // o desenho do ícone, para ir com o rato ao arrastar
-            readonly property bool escolhido: mesa.escolhido === fileName
+            readonly property bool escolhido: mesa.eEscolhido(fileName)
             readonly property bool eAtalho: fileName.endsWith(".desktop")
             readonly property var infoAtalho: eAtalho ? mesa.atalho(filePath) : null
             width: mesa.celL - 6
@@ -299,12 +363,14 @@ Item {
             Item {
             id: corpo
             width: parent.width; height: parent.height
-            opacity: arrasto.active ? 0.45 : 1
+            opacity: arrasto.active || (mesa.fonte !== null && icone.escolhido && mesa.fonte.fQuantos > 1) ? 0.45 : 1
             Drag.active: arrasto.active
             Drag.dragType: Drag.Automatic
             Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
             Drag.proposedAction: Qt.MoveAction
-            Drag.mimeData: ({ "text/uri-list": "file://" + encodeURI(icone.filePath) + "\r\n",
+            // arrastar um dos escolhidos leva todos os escolhidos
+            readonly property var levar: mesa.nomesEscolhidos(icone.fileName)
+            Drag.mimeData: ({ "text/uri-list": levar.map(n => "file://" + encodeURI(mesa.caminho(n))).join("\r\n") + "\r\n",
                               "text/plain": icone.filePath })
             // no Wayland, com a Gravidade-wl antiga, o desenho ficava por baixo do rato e "apanhava" o largar:
             // aí vai só o cursor (ver semDesenho)
@@ -312,6 +378,8 @@ Item {
             // o que o fantasma precisa de saber (o fantasma pode estar noutro ecrã)
             readonly property string fNome: icone.eAtalho && icone.infoAtalho && icone.infoAtalho.nome ? icone.infoAtalho.nome : icone.fileName
             readonly property string fCaminho: icone.filePath
+            readonly property string fFicheiro: icone.fileName
+            readonly property int fQuantos: levar.length
             readonly property string fIcone: icone.eAtalho && icone.infoAtalho ? icone.infoAtalho.icone : mesa.iconePara(icone.fileName, icone.fileIsDir)
             readonly property bool fImagem: mesa.eImagem(icone.fileName)
             Drag.onDragFinished: (acao) => mesa.registar("arrastar " + icone.fileName + " acabou: " +
@@ -405,8 +473,16 @@ Item {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 // o desenho para o arrastar prepara-se quando o rato passa por cima (já está pronto ao arrastar)
+                onPressed: (ev) => {
+                    // carregar num que já está escolhido não desfaz a escolha (para arrastar vários)
+                    if (ev.button === Qt.LeftButton && !(ev.modifiers & Qt.ControlModifier) && !icone.escolhido)
+                        mesa.escolher(icone.fileName, false);
+                }
                 onClicked: (ev) => {
-                    mesa.escolhido = icone.fileName;
+                    if (ev.button === Qt.LeftButton)
+                        mesa.escolher(icone.fileName, (ev.modifiers & Qt.ControlModifier) !== 0);
+                    else if (!icone.escolhido)
+                        mesa.escolher(icone.fileName, false);
                     if (ev.button === Qt.RightButton) {
                         menuIcone.nome = icone.fileName;
                         menuIcone.pasta = icone.fileIsDir;
@@ -414,7 +490,7 @@ Item {
                         menuIcone.open(p.x, p.y);
                     }
                 }
-                onDoubleClicked: (ev) => { if (ev.button === Qt.LeftButton) mesa.abrir(icone.fileName); }
+                onDoubleClicked: (ev) => { if (ev.button === Qt.LeftButton) mesa.abrirEscolhidos(icone.fileName); }
             }
         }
     }
@@ -453,6 +529,12 @@ Item {
             source: mesa.fonte !== null ? mesa.fonte.fIcone : ""
             fallback: "text-x-generic"
         }
+        Rectangle {
+            visible: mesa.fonte !== null && mesa.fonte.fQuantos > 1
+            x: parent.width - 30; y: 0; width: 26; height: 26; radius: 13
+            color: "#7c4dff"; border.color: "white"; border.width: 2
+            Text { anchors.centerIn: parent; text: mesa.fonte !== null ? mesa.fonte.fQuantos : ""; color: "white"; font.pixelSize: 12; font.weight: Font.Bold }
+        }
         Text {
             y: 74; width: parent.width - 6; anchors.horizontalCenter: parent.horizontalCenter
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -467,12 +549,12 @@ Item {
         property string nome: ""
         property bool pasta: false
         visualParent: mesa.fundo ? mesa.fundo.contentItem : null
-        C.MenuItem { text: "Abrir"; icon: "document-open"; onClicked: mesa.abrir(menuIcone.nome) }
+        C.MenuItem { text: mesa.nomesEscolhidos(menuIcone.nome).length > 1 ? "Abrir os " + mesa.nomesEscolhidos(menuIcone.nome).length : "Abrir"; icon: "document-open"; onClicked: mesa.abrirEscolhidos(menuIcone.nome) }
         C.MenuItem { text: "Mostrar no Documentos"; icon: "carinaeos-arquivos"; onClicked: mesa.mostrarNoDocumentos(menuIcone.nome) }
         C.MenuItem { separator: true }
-        C.MenuItem { text: "Mudar o nome…"; icon: "edit-rename"; onClicked: mesa.comecarNome(menuIcone.nome) }
+        C.MenuItem { text: "Mudar o nome…"; icon: "edit-rename"; visible: mesa.nomesEscolhidos(menuIcone.nome).length === 1; onClicked: mesa.comecarNome(menuIcone.nome) }
         C.MenuItem { text: "Copiar o caminho"; icon: "edit-copy"; onClicked: mesa.copiarCaminho(menuIcone.nome) }
         C.MenuItem { separator: true }
-        C.MenuItem { text: "Mover para o lixo"; icon: "user-trash"; onClicked: mesa.paraOLixo(menuIcone.nome) }
+        C.MenuItem { text: mesa.nomesEscolhidos(menuIcone.nome).length > 1 ? "Mover os " + mesa.nomesEscolhidos(menuIcone.nome).length + " para o lixo" : "Mover para o lixo"; icon: "user-trash"; onClicked: mesa.paraOLixo(menuIcone.nome) }
     }
 }
