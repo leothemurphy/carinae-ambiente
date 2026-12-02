@@ -22,7 +22,7 @@ Window {
     color: "transparent"
     title: "CarinaeOS Menu do papel de parede"
     visible: false
-    width: 356
+    width: 384
     height: caixa.height + 28
 
     // ---- as opções, arrumadas em grupos --------------------------------------------------------------
@@ -53,6 +53,10 @@ Window {
             if (g && at.length < 4) at.push({ o: o, t: g.t, cor: g.cor });
             else me.push(o);
         }
+        // a área de trabalho por ordem: widgets, ícones, pastas, e por fim as zonas das janelas
+        const ordem = [/widget/i, /ícones/i, /pasta/i, /organizar/i];
+        const peso = o => { const t = String(o.text || ""); for (let k = 0; k < ordem.length; k++) if (ordem[k].test(t)) return k; return ordem.length; };
+        me.sort((a, b) => peso(a) - peso(b));
         atalhos = at; mesa = me; area = ar; fim = fi;
         tituloArea = tit.replace(/^Área:\s*/i, "");
     }
@@ -122,7 +126,7 @@ Window {
                     model: mf.atalhos
                     delegate: Rectangle {
                         required property var modelData
-                        width: col.width / Math.max(1, mf.atalhos.length); height: 78; radius: 14
+                        width: col.width / Math.max(1, mf.atalhos.length); height: 86; radius: 14
                         color: rg.containsMouse ? mf.realce : "transparent"
                         Rectangle {
                             id: quad
@@ -133,6 +137,7 @@ Window {
                         }
                         Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: quad.bottom; anchors.topMargin: 6
                                width: parent.width - 4; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                               wrapMode: Text.Wrap; maximumLineCount: 2; lineHeight: 0.9
                                text: modelData.t; color: mf.texto1; font.pixelSize: 11 }
                         MouseArea { id: rg; anchors.fill: parent; hoverEnabled: true; onClicked: mf.escolher(modelData.o) }
                     }
@@ -190,7 +195,7 @@ Window {
         Text {
             anchors.left: ic.right; anchors.leftMargin: 12; anchors.right: parent.right; anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            text: op.t.replace(/\s*\(as janelas passam para outra\)/, "")
+            text: op.t.replace(/\s*\(as janelas passam para outra\)/, "").replace(/ desta área…$/, "…")
             elide: Text.ElideRight
             color: op.perigo ? "#ff9e94" : Tema.c(op.pequena ? "#b9b2cc" : "#ffffff")
             font.pixelSize: op.pequena ? 12 : 13
