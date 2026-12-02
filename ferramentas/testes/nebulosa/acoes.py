@@ -510,6 +510,7 @@ def verificar(pronto=None):
     pronto() quando acabar."""
     if _VER['lista'] is not None and time.time() - _VER['t'] < 60:
         return _VER['lista']
+    _VER['pronto'] = pronto           # avisa quem pediu por último (a pessoa continua a escrever)
     if not _VER['a_correr']:
         _VER['a_correr'] = True
 
@@ -529,8 +530,8 @@ def verificar(pronto=None):
                 x['fazer'] = depois
                 DIN[x['id']] = x
             _VER.update(lista=lista, t=time.time(), a_correr=False)
-            if pronto:
-                pronto()
+            if _VER.get('pronto'):
+                _VER['pronto']()
         threading.Thread(target=t, daemon=True).start()
     return None
 
@@ -835,6 +836,7 @@ def ligacoes(pronto=None):
     """Telemóvel e Bluetooth (guardado 20 s; calcula em fundo e chama pronto() quando acabar)."""
     if _LIG['lista'] is not None and time.time() - _LIG['t'] < 20:
         return _LIG['lista']
+    _LIG['pronto'] = pronto           # avisa quem pediu por último (a pessoa continua a escrever)
     if not _LIG['a_correr']:
         _LIG['a_correr'] = True
 
@@ -852,8 +854,8 @@ def ligacoes(pronto=None):
                 x['fazer'] = depois
                 DIN[x['id']] = x
             _LIG.update(lista=lista, t=time.time(), a_correr=False)
-            if pronto:
-                pronto()
+            if _LIG.get('pronto'):
+                _LIG['pronto']()
         threading.Thread(target=t, daemon=True).start()
     return None
 
