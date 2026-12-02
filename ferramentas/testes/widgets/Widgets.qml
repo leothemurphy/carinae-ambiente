@@ -16,6 +16,10 @@ Item {
     id: widgets
 
     property var fundo                       // a janela do papel de parede
+    property Item papel: null                // a imagem do papel de parede (para o vidro líquido)
+    // aparência: "escuro" (vidro escuro, leve) ou "liquido" (vidro líquido, como no macOS Tahoe)
+    readonly property bool liquido: conf.aparencia === "liquido" && papel !== null
+    function mudarAparencia(a) { const c = copia(); c.aparencia = a; gravar(c); }
     readonly property string ecra: fundo && fundo.ecra ? fundo.ecra.name : ""
     readonly property bool principal: fundo ? fundo.principal : true
     readonly property string ficheiroConf: Sistema.casa + "/.config/carinaeos/widgets.json"
@@ -118,10 +122,23 @@ Item {
             x: dados.x; y: dados.y
             width: tipo.l
             height: conteudo.item && conteudo.item.altura > 0 ? conteudo.item.altura + 32 : tipo.a
-            radius: 22
-            color: Qt.rgba(0.07, 0.06, 0.11, 0.46)
-            border.width: 1
+            readonly property bool comVidro: vidroL.status === Loader.Ready
+            radius: comVidro ? 26 : 22
+            color: comVidro ? "transparent" : Qt.rgba(0.07, 0.06, 0.11, 0.46)
+            border.width: comVidro ? 0 : 1
             border.color: Qt.rgba(1, 1, 1, rato.containsMouse || arrasto.active ? 0.28 : 0.12)
+
+            // o vidro líquido (só com essa aparência escolhida)
+            Loader {
+                id: vidroL
+                anchors.fill: parent
+                active: widgets.liquido
+                source: active ? Qt.resolvedUrl("VidroLiquido.qml") : ""
+                onLoaded: {
+                    item.papel = Qt.binding(() => widgets.papel);
+                    item.zona = Qt.binding(() => Qt.rect(cartao.x, cartao.y, cartao.width, cartao.height));
+                }
+            }
             opacity: arrasto.active ? 0.85 : 1
             z: arrasto.active ? 10 : 1
 
@@ -166,6 +183,9 @@ Item {
                      onClicked: if (menuWidget.cartao) menuWidget.cartao.editando = true }
         C.MenuItem { visible: menuWidget.tipo === "musica"; text: "Abrir o leitor"; icon: "multimedia-player"
                      onClicked: widgets.abrirLeitor() }
+        C.MenuItem { text: widgets.conf.aparencia === "liquido" ? "Aparência: vidro escuro" : "Aparência: vidro líquido (como no macOS Tahoe)"
+                     icon: "preferences-desktop-theme"; visible: widgets.papel !== null
+                     onClicked: widgets.mudarAparencia(widgets.conf.aparencia === "liquido" ? "escuro" : "liquido") }
         C.MenuItem { text: "Adicionar outro widget…"; icon: "list-add"; onClicked: widgets.escolher() }
         C.MenuItem { separator: true }
         C.MenuItem { text: "Remover este widget"; icon: "edit-delete"; onClicked: widgets.remover(menuWidget.id) }
@@ -176,7 +196,7 @@ Item {
         color: "white"
         textFormat: Text.PlainText
         elide: Text.ElideRight
-        style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.35)
+        style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.42)
     }
     readonly property var dias: ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]
     readonly property var meses: ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
@@ -602,7 +622,7 @@ Item {
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onClicked: escolha.visible = false }
         Rectangle {
             id: painel
-            width: 560; height: 330
+            width: 560; height: 384
             x: Math.max(12, Math.min(widgets.width - width - 12, widgets.ultimoClique.x - width / 2))
             y: Math.max(48, Math.min(widgets.height - height - 80, widgets.ultimoClique.y - 40))
             radius: 24
@@ -625,6 +645,25 @@ Item {
                         Texto { x: 66; y: 18; width: parent.width - 80; text: modelData.nome; font.pixelSize: 15; font.weight: Font.DemiBold }
                         Texto { x: 66; y: 42; width: parent.width - 80; text: modelData.texto; font.pixelSize: 12; opacity: 0.75; wrapMode: Text.Wrap; maximumLineCount: 3 }
                         MouseArea { id: opcao; anchors.fill: parent; hoverEnabled: true; onClicked: widgets.adicionar(modelData.tipo) }
+                    }
+                }
+            }
+            // a aparência de todos os widgets
+            Row {
+                x: 22; y: 330
+                spacing: 10
+                visible: widgets.papel !== null
+                Texto { text: "Aparência:"; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter; opacity: 0.85 }
+                Repeater {
+                    model: [{ a: "escuro", t: "Vidro escuro" }, { a: "liquido", t: "Vidro líquido (macOS Tahoe)" }]
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool ativo: (widgets.conf.aparencia || "escuro") === modelData.a
+                        width: rotulo.implicitWidth + 28; height: 32; radius: 16
+                        color: ativo ? "#7c4dff" : pilula.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.07)
+                        border.color: ativo ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(1, 1, 1, 0.14)
+                        Texto { id: rotulo; anchors.centerIn: parent; text: modelData.t; font.pixelSize: 13 }
+                        MouseArea { id: pilula; anchors.fill: parent; hoverEnabled: true; onClicked: widgets.mudarAparencia(modelData.a) }
                     }
                 }
             }

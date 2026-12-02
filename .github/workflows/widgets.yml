@@ -18,7 +18,8 @@ jobs:
             python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick python3-pyside6.qttest \
             qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-controls \
             qml6-module-qtquick-templates qml6-module-qt-labs-folderlistmodel qml6-module-qtqml-models qt6-svg-plugins \
-            qml6-module-qtqml qt6-declarative-dev-tools imagemagick fonts-inter >/dev/null
+            qml6-module-qtqml qml6-module-qtquick-effects qt6-declarative-dev-tools imagemagick fonts-inter \
+            xvfb xauth qt6-qpa-plugins libgl1-mesa-dri libegl1 >/dev/null
       - name: Ligar no Fundo.qml (o do PC e o da ISO), com e sem os ícones, e ver a sintaxe
         run: |
           cd ferramentas/testes/widgets
@@ -31,8 +32,8 @@ jobs:
           done
       - name: Relógio, música, PC, notas; adicionar, mover, remover
         run: |
-          export QT_QPA_PLATFORM=offscreen HOME=$PWD/casa; mkdir -p $HOME
-          r=0; timeout 90 python3 ferramentas/testes/widgets/foto-widgets.py ferramentas/testes/widgets 2> erros.txt || r=$?
+          export QT_QPA_PLATFORM=xcb HOME=$PWD/casa; mkdir -p $HOME
+          r=0; timeout 90 xvfb-run -a -s '-screen 0 1400x900x24' python3 ferramentas/testes/widgets/foto-widgets.py ferramentas/testes/widgets 2> erros.txt || r=$?
           grep -v "^$" erros.txt | head -30 || true
           if grep -E "Widgets.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt; then exit 1; fi
           exit $r

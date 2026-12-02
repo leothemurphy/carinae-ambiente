@@ -66,13 +66,14 @@ class Jogador(QObject):
     def Raise(self): self.carregou.append('Raise')
 
 d = tempfile.mkdtemp()
-shutil.copy(os.path.join(pasta, 'Widgets.qml'), d)
+shutil.copy(os.path.join(pasta, 'Widgets.qml'), d); shutil.copy(os.path.join(pasta, 'VidroLiquido.qml'), d)
+subprocess.run(['convert', '-size', '1280x800', 'plasma:#ff9a3c-#3a2a8a', '-blur', '0x6', os.path.join(casa, 'papel.jpg')])
 open(os.path.join(d, 'Main.qml'), 'w').write('''import QtQuick
 import QtQuick.Window
 Window { id: fundo; width: 1280; height: 800; visible: true; color: "#2b2347"
     property var ecra: ({ name: "HDMI-1" }); property bool principal: true
-    Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "#3a2a7a" } GradientStop { position: 1; color: "#d0707a" } } }
-    Widgets { id: widgets; objectName: "widgets"; anchors.fill: parent; z: 1; fundo: fundo }
+    Image { id: imagem; anchors.fill: parent; source: "file://" + ajudante.casa + "/papel.jpg"; fillMode: Image.PreserveAspectCrop }
+    Widgets { id: widgets; objectName: "widgets"; anchors.fill: parent; z: 1; fundo: fundo; papel: imagem }
 }''')
 app = QGuiApplication(sys.argv)
 aj = Ajudante(); jog = Jogador()
@@ -145,5 +146,11 @@ QMetaObject.invokeMethod(wg, 'remover', Q_ARG('QVariant', 'notas-a')); esperar(0
 ok(not os.path.exists(fn), 'remover a nota apaga o texto dela')
 print('   comandos rm:', [c for c in aj.cmds if 'rm ' in c], os.path.exists(fn) and open(fn).read())
 tirar('depois')
+# a aparência de vidro líquido
+QMetaObject.invokeMethod(wg, 'mudarAparencia', Q_ARG('QVariant', 'liquido')); esperar(1.5)
+ok(conf().get('aparencia') == 'liquido' and wg.property('liquido'), 'aparência: vidro líquido')
+tirar('liquido')
+wg.setProperty('ultimoClique', QPoint(640, 300)); QMetaObject.invokeMethod(wg, 'escolher'); esperar(0.3)
+tirar('liquido-escolher')
 print('falhas:', falhas)
 sys.exit(1 if falhas else 0)
