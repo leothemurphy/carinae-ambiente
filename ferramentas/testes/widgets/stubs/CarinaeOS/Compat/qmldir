@@ -1,0 +1,5 @@
+module CarinaeOS.Compat
+Icon 1.0 Icon.qml
+Menu 1.0 Menu.qml
+MenuItem 1.0 MenuItem.qml
+Mpris2Model 1.0 Mpris2Model.qml
