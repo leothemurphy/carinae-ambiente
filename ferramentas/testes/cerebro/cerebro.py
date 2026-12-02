@@ -49,6 +49,28 @@ def copiar(texto):
     p.communicate(texto.encode())
 
 
+def _app_web(desktop):
+    """Se o .desktop é um site/app web do Chrome (ou parecido): o navegador para o abrir com --app."""
+    import re
+    import shutil
+    try:
+        t = open(desktop, encoding='utf-8', errors='ignore').read() if desktop else ''
+    except OSError:
+        return None
+    if not re.search(r'--app-id=|--app=|X-CarinaeOS-Site=|StartupWMClass=crx_', t):
+        return None
+    m = re.search(r'^Exec=(.*)$', t, re.M)
+    partes = (m.group(1) if m else '').split()
+    if partes and partes[0] == 'flatpak' and 'run' in partes:
+        return [p for p in partes if not p.startswith(('--app', '%', '"'))][:4]
+    if partes and os.path.exists(partes[0]) or partes and shutil.which(partes[0]):
+        return [partes[0]]
+    for b in ('google-chrome', 'google-chrome-stable', 'chromium', 'brave-browser', 'microsoft-edge'):
+        if shutil.which(b):
+            return [b]
+    return None
+
+
 def _tem(x):
     import shutil
     return bool(shutil.which(x))
@@ -161,7 +183,11 @@ class Cerebro(QObject):
             elif app:
                 correr(['gio', 'launch', app])
         elif tipo in ('site', 'dominio'):
-            correr(['gio', 'launch', app, alvo] if app else ['xdg-open', alvo])
+            nav = _app_web(app)
+            if nav:                          # Claude, ChatGPT…: abre a conversa numa janela própria, como a app
+                correr(nav + ['--app=' + alvo])
+            else:
+                correr(['gio', 'launch', app, alvo] if app else ['xdg-open', alvo])
         elif tipo == 'ficheiro':
             if not os.path.exists(alvo):
                 self.aviso.emit('Este ficheiro já não existe: %s' % alvo)

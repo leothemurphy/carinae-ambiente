@@ -136,6 +136,7 @@ class Apps:
             return
         self._marca = m
         self.por_exec, self.por_pasta, self.por_flatpak, self.por_nome, self.por_id = {}, {}, {}, {}, {}
+        self.por_appid, self.por_site, self.webapps = {}, {}, []      # sites e apps web (Claude, ChatGPT…)
         self.lista = []
         vistos = set()
         for d in PASTAS_APPS:
@@ -161,9 +162,29 @@ class Apps:
         self.por_id[ident] = a
         self.por_nome.setdefault(norm(nome), a)
         self.por_nome.setdefault(norm(e.get('Name', '')), a)
+        ex = e.get('Exec', '')
+        # um site numa janela própria ou uma app web do Chrome (PWA): o que mostra é o que se visitou nele
+        m_id = re.search(r'--app-id=([a-z]{32})', ex)
+        m_url = re.search(r'--app=\"?(https?://[^"\s]+)', ex)
+        site = e.get('X-CarinaeOS-Site') or (m_url.group(1) if m_url else '')
+        if m_id or site:
+            a['web'] = True
+            if m_id:
+                self.por_appid[m_id.group(1)] = a
+            if site:
+                h = urllib.parse.urlparse(site).hostname or ''
+                self.por_site[h[4:] if h.startswith('www.') else h] = a
+            self.webapps.append(a)
+            return
         if e.get('StartupWMClass'):
-            self.por_exec.setdefault(e['StartupWMClass'].lower(), a)
-        partes = re.findall(r'"[^"]*"|\S+', e.get('Exec', ''))
+            wm = e['StartupWMClass']
+            if wm.startswith('crx_'):
+                self.por_appid[wm[4:]] = a
+                a['web'] = True
+                self.webapps.append(a)
+                return
+            self.por_exec.setdefault(wm.lower(), a)
+        partes = re.findall(r'"[^"]*"|\S+', ex)
         partes = [p.strip('"') for p in partes if not p.startswith('%')]
         while partes and (partes[0] == 'env' or '=' in partes[0].split('/')[-1]):
             partes.pop(0)
@@ -210,7 +231,30 @@ class Apps:
             except OSError:
                 pass
 
+    def de_site(self, host, app_id=''):
+        """A app web a que pertence uma visita (pelo app_id do Chrome, ou pelo endereço)."""
+        if app_id and app_id in self.por_appid:
+            return self.por_appid[app_id]
+        h = host[4:] if host.startswith('www.') else host
+        for s, a in self.por_site.items():
+            if h == s or h.endswith('.' + s):
+                return a
+        # apps web do Chrome sem endereço conhecido: pelo nome (Claude → claude.ai, ChatGPT → chatgpt.com)
+        partes = h.split('.')
+        for a in self.webapps:
+            for w in norm(a['nome']).split():
+                if len(w) >= 4 and w in partes:
+                    return a
+        return None
+
     def de_processo(self, argv, cgroup=''):
+        if any(x.startswith('--type=') for x in argv[1:6]):
+            return None          # processos filhos do Chrome/Electron: o principal já conta
+        for x in argv[1:]:
+            if x.startswith('--app-id='):
+                return self.por_appid.get(x[9:])
+            if x.startswith('--app='):
+                return self.de_site(urllib.parse.urlparse(x[6:].strip('"')).hostname or '')
         m = re.search(r'app-flatpak-([A-Za-z0-9_.-]+?)-\d+\.scope', cgroup or '')
         if m and m.group(1) in self.por_flatpak:
             return self.por_flatpak[m.group(1)]
@@ -349,20 +393,22 @@ def ler_navegadores(desde):
                     d, copia = _copia_sqlite(f)
                     con = sqlite3.connect('file:%s?mode=ro' % copia, uri=True)
                     if f.endswith('places.sqlite'):
-                        q = ('SELECT v.visit_date/1000000, p.url, p.title FROM moz_historyvisits v '
+                        q = ('SELECT v.visit_date/1000000, p.url, p.title, '' FROM moz_historyvisits v '
                              'JOIN moz_places p ON p.id = v.place_id WHERE v.visit_date >= ? '
                              'AND v.visit_type NOT IN (5, 6, 9) ORDER BY v.visit_date')
                         linhas = con.execute(q, (desde * 1000000,)).fetchall()
                     else:
                         # tempo do Chrome: microssegundos desde 1601; só o fim das cadeias de redirecionamento
-                        q = ('SELECT v.visit_time/1000000 - 11644473600, u.url, u.title FROM visits v '
+                        cols = [r[1] for r in con.execute('PRAGMA table_info(visits)')]
+                        q = ('SELECT v.visit_time/1000000 - 11644473600, u.url, u.title, %s FROM visits v '
                              'JOIN urls u ON u.id = v.url WHERE v.visit_time >= ? '
-                             'AND (v.transition & 536870912) != 0 ORDER BY v.visit_time')
+                             'AND (v.transition & 536870912) != 0 ORDER BY v.visit_time') % (
+                                 'v.app_id' if 'app_id' in cols else "''")
                         linhas = con.execute(q, ((desde + 11644473600) * 1000000,)).fetchall()
                     con.close()
-                    for t, url, titulo in linhas:
+                    for t, url, titulo, app_id in linhas:
                         if url and url.startswith(('http://', 'https://', 'file://')):
-                            visitas.append(dict(t=int(t), url=url, titulo=(titulo or '').strip()))
+                            visitas.append(dict(t=int(t), url=url, titulo=(titulo or '').strip(), app_id=app_id or ''))
                 except Exception:
                     pass
                 finally:
@@ -504,8 +550,9 @@ def arvore(horas=24, agora=None, apps=None, recentes_primeiro=True):
         a = a or apps.de_nome(nome) or dict(id='nav:' + norm(nome), nome=nome, icone='internet-web-browser',
                                              desktop='')
         for v in visitas:
-            reg(a, v['t'], item=dict(t=v['t'], tipo='site', titulo=v['titulo'] or dominio(v['url']), sub=v['url'],
-                                     icone='', alvo=v['url'], app=a.get('desktop', ''), dominio=dominio(v['url'])))
+            dono = apps.de_site(dominio(v['url']), v.get('app_id', '')) or a     # Claude, ChatGPT… têm o deles
+            reg(dono, v['t'], item=dict(t=v['t'], tipo='site', titulo=v['titulo'] or dominio(v['url']), sub=v['url'],
+                                        icone='', alvo=v['url'], app=dono.get('desktop', ''), dominio=dominio(v['url'])))
 
     # 5. terminal: comandos por janela/aba
     for c in ler_terminal(desde):
@@ -547,13 +594,13 @@ def _bloco(a, ini, fim, itens):
     for s in sites:
         por_dom.setdefault(s.get('dominio') or dominio(s['alvo']), []).append(s)
     for dom, lst in por_dom.items():
-        if len(lst) == 1:
-            filhos.append(_folha(lst[0]))
-        else:
-            filhos.append(dict(id='%s|%d|%s' % (a['id'], ini, dom), tipo='dominio', titulo=dom,
-                               sub='%d páginas · %s–%s' % (len(lst), _hora(lst[0]['t']), _hora(lst[-1]['t'])),
-                               hora=_hora(lst[0]['t']), t=lst[0]['t'], icone='', alvo='https://' + dom, app=a.get('desktop', ''),
-                               letra=dom[:1].upper(), filhos=[_folha(s) for s in lst]))
+        if len(lst) == 1 or len(por_dom) == 1:
+            filhos += [_folha(s) for s in lst]
+            continue
+        filhos.append(dict(id='%s|%d|%s' % (a['id'], ini, dom), tipo='dominio', titulo=dom,
+                           sub='%d páginas · %s–%s' % (len(lst), _hora(lst[0]['t']), _hora(lst[-1]['t'])),
+                           hora=_hora(lst[0]['t']), t=lst[0]['t'], icone='', alvo='https://' + dom, app=a.get('desktop', ''),
+                           letra=dom[:1].upper(), filhos=[_folha(s) for s in lst]))
     # terminal: uma entrada por janela/aba, com os comandos dentro
     por_jan = {}
     for c in cmds:
@@ -572,7 +619,8 @@ def _bloco(a, ini, fim, itens):
     filhos += [_folha(m) for m in media]
     filhos.sort(key=lambda f: f['t'])
     partes = []
-    for n, s1, s2 in ((len(sites), 'site', 'sites'), (len(ult), 'ficheiro', 'ficheiros'), (len(cmds), 'comando', 'comandos'),
+    pag = ('página', 'páginas') if a.get('web') else ('site', 'sites')
+    for n, s1, s2 in ((len(sites),) + pag, (len(ult), 'ficheiro', 'ficheiros'), (len(cmds), 'comando', 'comandos'),
                       (len(media), 'vídeo/música', 'vídeos/músicas')):
         if n:
             partes.append('%d %s' % (n, s1 if n == 1 else s2))

@@ -19,6 +19,14 @@ open(H + '/.local/share/applications/solidcraft.desktop', 'w').write(
     '[Desktop Entry]\nType=Application\nName=SolidCraft\nExec=%s/bin/solidcraft %%F\nIcon=applications-engineering\n' % H)
 open(H + '/.local/share/applications/carinaeos-tube.desktop', 'w').write(
     '[Desktop Entry]\nType=Application\nName=Carinae Tube\nExec=carinaeos-tube\nIcon=carinaeos-tube\n')
+# as apps web: Claude (app do Chrome, PWA) e ChatGPT (site numa janela própria, da Órbita)
+open(H + '/.local/share/applications/chrome-fmpnliohjhemenmnlpbfagaolkdacoja-Default.desktop', 'w').write(
+    '[Desktop Entry]\nType=Application\nName=Claude\nExec=/opt/google/chrome/google-chrome --profile-directory=Default '
+    '--app-id=fmpnliohjhemenmnlpbfagaolkdacoja\nIcon=chrome-fmpnliohjhemenmnlpbfagaolkdacoja-Default\n'
+    'StartupWMClass=crx_fmpnliohjhemenmnlpbfagaolkdacoja\n')
+open(H + '/.local/share/applications/carinae-site-chatgpt.desktop', 'w').write(
+    '[Desktop Entry]\nType=Application\nName=ChatGPT\nExec=google-chrome --app="https://chatgpt.com/"\n'
+    'Icon=internet-web-browser\nX-CarinaeOS-Site=https://chatgpt.com/\n')
 R = H + '/.local/share/carinaeos/cerebro'
 os.makedirs(R, exist_ok=True)
 ev = []
@@ -54,7 +62,10 @@ sites = [(5300, 'https://www.google.com/search?q=carinaeos', 'carinaeos - Pesqui
          (5100, 'https://github.com/leothemurphy/carinae-iso/releases', 'Releases · carinae-iso'),
          (4800, 'https://www.cgd.pt/Particulares/Pages/Particulares_v2.aspx', 'Caixa Geral de Depósitos'),
          (1200, 'https://www.youtube.com/', 'YouTube'),
-         (1100, 'https://www.youtube.com/watch?v=xyz', 'Como montar um PC - YouTube')]
+         (1100, 'https://www.youtube.com/watch?v=xyz', 'Como montar um PC - YouTube'),
+         (1000, 'https://claude.ai/chat/1a2b', 'Ajuda com o CarinaeOS - Claude'),
+         (950, 'https://claude.ai/chat/3c4d', 'Ícones novos - Claude'),
+         (800, 'https://chatgpt.com/c/99', 'Receita de bacalhau - ChatGPT')]
 for i, (t, u, ti) in enumerate(sites, 1):
     con.execute('INSERT INTO urls VALUES (?,?,?)', (i, u, ti))
     con.execute('INSERT INTO visits(url, visit_time, transition) VALUES (?,?,?)',
