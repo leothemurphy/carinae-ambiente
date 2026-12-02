@@ -432,6 +432,7 @@ class Config(QObject):
                     e['leve'] = json.loads(cmd(['carinaeos-modo-leve', 'estado']) or '{}')
                 except ValueError:
                     e['leve'] = {}
+                e['pastas'] = cmd(['/usr/lib/carinaeos/pastas', 'qual']).strip() or 'cinza'
             if pagina == 'privacidade':
                 e['recentes'] = not os.path.exists(SEM_RECENTES)
             if pagina == 'dock':
@@ -478,6 +479,9 @@ class Config(QObject):
                 except (OSError, ValueError):
                     j = {}
                 d['estilo'] = j.get('estilo') if j.get('estilo') in ('fluent', 'simples', 'icones', 'orbita', 'glass', 'windows') else 'fluent'
+                d['corFundo'] = j.get('corFundo') if re.match(r'^#[0-9a-fA-F]{6}$', str(j.get('corFundo') or '')) else ''
+                d['opacidade'] = float(j['opacidade']) if isinstance(j.get('opacidade'), (int, float)) else -1
+                d['vidro'] = j.get('vidro') is True
                 d['animacao'] = j.get('animacao') if j.get('animacao') in ('', 'luz', 'orbita', 'onda', 'inclinar', 'nenhuma') else ''
                 d['carinae'] = os.environ.get('XDG_CURRENT_DESKTOP', '').startswith('CarinaeOS')
                 # a barra de cima da Aurora (carinaeos-shell.json: "barraCima": false esconde-a)
@@ -823,6 +827,19 @@ class Config(QObject):
         self._fundo(lambda: subprocess.run(['carinaeos-modo-leve', 'ligar' if ligar else 'desligar'],
                                            capture_output=True, timeout=120), depois)
 
+    @Slot(str)
+    def definirPastas(self, cor):
+        """A cor das pastas em todo o sistema: "cinza" (as do CarinaeOS) ou "azuis" (as do WhiteSur)."""
+        self._aviso('Mudando as pastas…')
+
+        def depois(r):
+            self._aviso('Pastas %s ✓  (as janelas já abertas mudam quando forem abertas outra vez)'
+                        % ('cinza e roxo' if cor == 'cinza' else 'azuis'))
+            subprocess.Popen(['sh', '-c', '[ -n "$WAYLAND_DISPLAY" ] && exec aurora-wl --enviar recarregar || exec carinae-shell --enviar recarregar'],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self.ler('aparencia')
+        self._fundo(lambda: subprocess.run(['pkexec', '/usr/lib/carinaeos/pastas', cor], capture_output=True, timeout=60), depois)
+
     @Slot(bool)
     def definirRecentes(self, mostrar):
         if mostrar:
@@ -834,6 +851,42 @@ class Config(QObject):
             os.makedirs(os.path.dirname(SEM_RECENTES), exist_ok=True)
             open(SEM_RECENTES, 'w').close()
         self.ler('privacidade')
+
+    @Slot(str, 'QVariant')
+    def definirAparenciaDock(self, chave, valor):
+        """Dock › Cor e vidro: a cor do fundo ("" = a do modelo), a opacidade (-1 = a do modelo) e o vidro."""
+        try:
+            j = json.load(open(DOCK_JSON, encoding='utf-8'))
+        except (OSError, ValueError):
+            j = {}
+        if chave == 'corFundo':
+            v = str(valor or '').strip()
+            if v and not re.match(r'^#[0-9a-fA-F]{6}$', v):
+                self._aviso('Cor inválida: use #rrggbb (ex.: #1d1b2e)')
+                return
+            if v:
+                j['corFundo'] = v.lower()
+            else:
+                j.pop('corFundo', None)
+        elif chave == 'opacidade':
+            try:
+                v = float(valor)
+            except (TypeError, ValueError):
+                return
+            if v < 0:
+                j.pop('opacidade', None)
+            else:
+                j['opacidade'] = round(max(0.1, min(1.0, v)), 2)
+        elif chave == 'vidro':
+            j['vidro'] = bool(valor)
+        else:
+            return
+        os.makedirs(os.path.dirname(DOCK_JSON), exist_ok=True)
+        tmp = DOCK_JSON + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(j, f)
+        os.replace(tmp, DOCK_JSON)
+        self.ler('dock')
 
     @Slot(str, str)
     def definirModeloDock(self, chave, valor):

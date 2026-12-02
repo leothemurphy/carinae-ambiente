@@ -5,6 +5,7 @@ on:
       - dados/usr/local/share/carinaeos/shell/dock/Dock.qml
       - dados/usr/local/share/carinaeos-wl/shell/dock/Dock.qml
       - dados/usr/share/carinaeos/configuracoes/**
+      - dados/usr/local/share/carinaeos/configuracoes/**
       - ferramentas/testes/foto-conf-dock.py
       - .github/workflows/dock.yml
   workflow_dispatch:
@@ -28,13 +29,13 @@ jobs:
       - name: A Dock (X11 e Wayland) lê-se sem erros de escrita
         run: |
           F=$(ls /usr/lib/qt6/bin/qmlformat /usr/lib/*/qt6/bin/qmlformat 2>/dev/null | head -1)
-          for d in dados/usr/local/share/carinaeos/shell/dock/Dock.qml dados/usr/local/share/carinaeos-wl/shell/dock/Dock.qml dados/usr/share/carinaeos/configuracoes/Main.qml; do
+          for d in dados/usr/local/share/carinaeos/shell/dock/Dock.qml dados/usr/local/share/carinaeos-wl/shell/dock/Dock.qml dados/usr/share/carinaeos/configuracoes/Main.qml dados/usr/local/share/carinaeos/configuracoes/Main.qml; do
             $F "$d" > /dev/null && echo "  ok   $d" || { echo "  FALHA $d"; exit 1; }
           done
       - name: Configurações › Dock › Cor e vidro
         run: |
           export QT_QPA_PLATFORM=offscreen
-          r=0; timeout 60 python3 ferramentas/testes/foto-conf-dock.py dados/usr/share/carinaeos/configuracoes/configuracoes.py 2> erros.txt || r=$?
+          r=0; timeout 60 python3 ferramentas/testes/foto-conf-dock.py dados/usr/local/share/carinaeos/configuracoes/configuracoes.py 2> erros.txt || r=$?
           grep -E "Main.qml:[0-9]+" erros.txt | head -30 || true
           tail -5 erros.txt
           ! grep -E "configuracoes/Main.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" erros.txt
