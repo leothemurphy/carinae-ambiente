@@ -18,6 +18,9 @@ Item {
     id: mesa
 
     property var fundo                       // a janela do papel de parede
+    // cada ecrã tem os seus ícones; o que não tem ecrã guardado (ou é de um ecrã desligado) vai para o principal
+    readonly property string ecra: fundo && fundo.ecra ? fundo.ecra.name : ""
+    readonly property bool principal: fundo ? fundo.principal : true
     readonly property string ficheiroConf: Sistema.casa + "/.config/carinaeos/mesa.json"
     property var conf: ({})
     readonly property bool mostrar: conf.mostrar !== false
@@ -35,13 +38,20 @@ Item {
     readonly property int linhas: Math.max(1, Math.floor((height - topo - fundoLivre) / celA))
     readonly property int colunas: Math.max(1, Math.floor((width - margemX * 2) / celL))
 
+    property string confTexto: ""
     function lerConf() {
-        try { conf = JSON.parse(Sistema.lerTexto(ficheiroConf) || "{}") || {}; } catch (e) { conf = {}; }
+        const t = Sistema.lerTexto(ficheiroConf) || "{}";
+        if (t === confTexto) return;
+        confTexto = t;
+        try { conf = JSON.parse(t) || {}; } catch (e) { conf = {}; }
     }
     function gravarConf(c) {
         conf = c;
-        Sistema.gravarTexto(ficheiroConf, JSON.stringify(c, null, 1));
+        confTexto = JSON.stringify(c, null, 1);
+        Sistema.gravarTexto(ficheiroConf, confTexto);
     }
+    // os outros ecrãs também mudam o mesa.json: relê-se de vez em quando (só lê um ficheiro pequeno)
+    Timer { interval: 2000; running: true; repeat: true; onTriggered: mesa.lerConf() }
     function alternar() {
         const c = Object.assign({}, conf);
         c.mostrar = !mostrar;
@@ -64,15 +74,22 @@ Item {
         const nomes = [];
         for (let i = 0; i < ficheiros.count; i++) nomes.push(ficheiros.get(i, "fileName"));
         const celula = (c, l) => c + "," + l;
+        const ecras = [];
+        for (const e of Qt.application.screens) ecras.push(e.name);
+        const meu = (n) => {
+            const dono = pos[n] && pos[n][2];
+            return dono ? (dono === ecra || (ecras.indexOf(dono) < 0 && principal)) : principal;
+        };
         for (const n of nomes) {
             const p = pos[n];
-            if (p && p[0] < colunas && p[1] < linhas && !ocupado[celula(p[0], p[1])]) {
+            if (!meu(n)) continue;
+            if (p && (!p[2] || p[2] === ecra) && p[0] < colunas && p[1] < linhas && !ocupado[celula(p[0], p[1])]) {
                 r[n] = p; ocupado[celula(p[0], p[1])] = true;
             }
         }
         let c = 0, l = 0;
         for (const n of nomes) {
-            if (r[n]) continue;
+            if (r[n] || !meu(n)) continue;
             while (ocupado[celula(c, l)] && c < colunas) { l++; if (l >= linhas) { l = 0; c++; } }
             r[n] = [Math.min(c, colunas - 1), l];
             ocupado[celula(c, l)] = true;
@@ -83,9 +100,9 @@ Item {
         const p = Object.assign({}, conf.pos || {});
         // se já lá estava outro, troca com ele
         for (const k in lugares) {
-            if (k !== nome && lugares[k][0] === c && lugares[k][1] === l) p[k] = lugares[nome];
+            if (k !== nome && lugares[k][0] === c && lugares[k][1] === l && lugares[nome]) p[k] = [lugares[nome][0], lugares[nome][1], ecra];
         }
-        p[nome] = [c, l];
+        p[nome] = [c, l, ecra];
         const cf = Object.assign({}, conf);
         cf.pos = p;
         gravarConf(cf);
@@ -133,35 +150,51 @@ Item {
                        + "mkdir -p \"$d/$n\" && printf %s \"$n\"", function (nome) {
             nome = (nome || "").trim();
             if (!nome) return;
-            if (x !== undefined && x !== null) { const lg = Object.assign({}, mesa.largadoEm); lg[nome] = mesa.celulaEm(x, y); mesa.largadoEm = lg; }
+            if (x !== undefined && x !== null) { const lg = Object.assign({}, mesa.largadoEm); lg[nome] = mesa.celulaEm(x, y).concat([mesa.ecra]); mesa.largadoEm = lg; }
             mesa.escolhido = nome;
             mesa.comecarNome(nome);
         });
     }
     // largar ficheiros vindos de fora: no mesmo disco move, noutro copia; nunca por cima de outro
-    function receber(urls, x, y) {
-        const caminhos = [];
+    function receber(urls, x, y, destino) {
+        const dentro = destino && destino !== pasta;          // largado em cima de uma pasta da mesa
+        const alvo = dentro ? destino : pasta;
+        const caminhos = [], daqui = [];
         for (const u of urls) {
             const s = String(u);
             if (!s.startsWith("file://")) continue;
-            const p = decodeURIComponent(s.substring(7));
-            if (p.substring(0, p.lastIndexOf("/")) === pasta) continue;      // já está cá
+            const p = decodeURIComponent(s.substring(7)).replace(/\/$/, "");
+            if (p === alvo || alvo.startsWith(p + "/")) continue;              // uma pasta para dentro dela mesma
+            if (!dentro && p.substring(0, p.lastIndexOf("/")) === pasta) { daqui.push(p.substring(p.lastIndexOf("/") + 1)); continue; }
             caminhos.push(p);
+        }
+        // os ícones da própria mesa (deste ou de outro ecrã): só mudam de lugar
+        if (daqui.length) {
+            const cel0 = celulaEm(x, y);
+            const p = Object.assign({}, conf.pos || {});
+            let c = cel0[0], l = cel0[1];
+            for (const n of daqui) {
+                for (const k in lugares) if (k !== n && lugares[k][0] === c && lugares[k][1] === l && p[n]) p[k] = p[n];
+                p[n] = [c, l, ecra];
+                l++; if (l >= linhas) { l = 0; c++; }
+            }
+            const cf = Object.assign({}, conf); cf.pos = p; gravarConf(cf);
         }
         if (!caminhos.length) return;
         const cel = celulaEm(x, y);
-        let script = "d=" + q(pasta) + "; for f in";
+        let script = "d=" + q(alvo) + "; for f in";
         for (const p of caminhos) script += " " + q(p);
         script += "; do b=$(basename \"$f\"); a=\"$d/$b\"; i=2; while [ -e \"$a\" ]; do "
                 + "case \"$b\" in *.*) a=\"$d/${b%.*} ($i).${b##*.}\";; *) a=\"$d/$b ($i)\";; esac; i=$((i+1)); done; "
                 + "if [ \"$(stat -c %d \"$f\" 2>/dev/null)\" = \"$(stat -c %d \"$d\")\" ]; then mv -n \"$f\" \"$a\"; else cp -rn \"$f\" \"$a\"; fi; "
                 + "basename \"$a\"; done";
         Sistema.correr(script, function (saida) {
+            if (dentro) return;
             const lg = Object.assign({}, mesa.largadoEm);
             let c = cel[0], l = cel[1];
             for (const n of (saida || "").split("\n")) {
                 if (!n) continue;
-                lg[n] = [c, l];
+                lg[n] = [c, l, mesa.ecra];
                 l++; if (l >= mesa.linhas) { l = 0; c++; }
             }
             mesa.largadoEm = lg;
@@ -233,7 +266,7 @@ Item {
         keys: ["text/uri-list"]
         onDropped: (ev) => {
             if (!ev.hasUrls) return;
-            mesa.receber(ev.urls, ev.x, ev.y);
+            mesa.receber(ev.urls, ev.x, ev.y, "");
             ev.acceptProposedAction();
         }
     }
@@ -246,6 +279,8 @@ Item {
             required property string filePath
             required property bool fileIsDir
             readonly property var lugar: mesa.lugares[fileName] || [0, 0]
+            visible: mesa.lugares[fileName] !== undefined
+            property var imagem: null           // o desenho do ícone, para ir com o rato ao arrastar
             readonly property bool escolhido: mesa.escolhido === fileName
             readonly property bool eAtalho: fileName.endsWith(".desktop")
             readonly property var infoAtalho: eAtalho ? mesa.atalho(filePath) : null
@@ -253,13 +288,22 @@ Item {
             height: mesa.celA - 6
             x: mesa.margemX + lugar[0] * mesa.celL
             y: mesa.topo + lugar[1] * mesa.celA
-            z: arrasto.active ? 10 : 1
+            z: 1
             Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            // o que se arrasta é o "corpo"; ao largar volta a 0 e o ícone vai para a célula nova
             Item {
             id: corpo
             width: parent.width; height: parent.height
+            opacity: arrasto.active ? 0.45 : 1
+            Drag.active: arrasto.active
+            Drag.dragType: Drag.Automatic
+            Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
+            Drag.proposedAction: Qt.MoveAction
+            Drag.mimeData: ({ "text/uri-list": "file://" + encodeURI(icone.filePath) + "\r\n",
+                              "text/plain": icone.filePath })
+            Drag.imageSource: icone.imagem ? icone.imagem.url : ""
+            Drag.hotSpot.x: width / 2
+            Drag.hotSpot.y: 36
 
             Rectangle {
                 anchors.fill: parent
@@ -324,18 +368,28 @@ Item {
             }
             DragHandler {
                 id: arrasto
-                target: corpo
-                onActiveChanged: if (!active) {
-                    const c = mesa.celulaEm(icone.x + corpo.x, icone.y + corpo.y);
-                    corpo.x = 0; corpo.y = 0;
-                    mesa.guardarLugar(icone.fileName, c[0], c[1]);
+                target: null                     // não se mexe nada aqui: quem leva o desenho é o sistema
+            }
+            // largar em cima de uma pasta da mesa: vai para dentro dela
+            DropArea {
+                anchors.fill: parent
+                enabled: icone.fileIsDir
+                keys: ["text/uri-list"]
+                onDropped: (ev) => {
+                    if (!ev.hasUrls) return;
+                    mesa.receber(ev.urls, 0, 0, icone.filePath);
+                    ev.acceptProposedAction();
                 }
+                Rectangle { anchors.fill: parent; radius: 12; visible: parent.containsDrag; color: Qt.rgba(0.49, 0.30, 1, 0.30); border.color: "white" }
             }
             MouseArea {
                 id: rato
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                // o desenho para o arrastar prepara-se quando o rato passa por cima (já está pronto ao arrastar)
+                onContainsMouseChanged: if (containsMouse && !icone.imagem)
+                    corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
                 onClicked: (ev) => {
                     mesa.escolhido = icone.fileName;
                     if (ev.button === Qt.RightButton) {

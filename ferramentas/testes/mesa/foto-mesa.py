@@ -43,8 +43,12 @@ shutil.copy(os.path.join(pasta, 'Mesa.qml'), d); shutil.copy(os.path.join(pasta,
 open(os.path.join(d, 'Main.qml'), 'w').write('''import QtQuick
 import QtQuick.Window
 Window { id: fundo; width: 1280; height: 800; visible: true; color: "#2b2347"
+    property var ecra: ({ name: "HDMI-1" }); property bool principal: true
     Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "#3a2a7a" } GradientStop { position: 1; color: "#b0587a" } } }
     Mesa { id: mesa; objectName: "mesa"; anchors.fill: parent; fundo: fundo }
+    Window { id: fundo2; width: 1024; height: 700; visible: true; color: "#203040"
+        property var ecra: ({ name: "DVI-1" }); property bool principal: false
+        Mesa { objectName: "mesa2"; anchors.fill: parent; fundo: fundo2 } }
 }''')
 app = QGuiApplication(sys.argv)
 aj = Ajudante()
@@ -75,20 +79,33 @@ conf = lambda: json.load(open(os.path.join(casa, '.config/carinaeos/mesa.json'))
 esperar(1.5)
 ok(mesa.property('pasta') == mesa_dir, 'a pasta: %s' % mesa.property('pasta'))
 lug = mesa.property('lugares').toVariant() if hasattr(mesa.property('lugares'), 'toVariant') else mesa.property('lugares')
-ok(len(lug) == 7, '7 ícones arrumados: %s' % sorted(lug))
+ok(len(lug) == 7 and all(len(v) >= 2 for v in lug.values()), '7 ícones arrumados: %s' % sorted(lug))
 tirar('inicio')
-# arrastar o contrato para a coluna 5, linha 2
-c0 = lug['contrato.pdf']
-x0 = 18 + c0[0] * 104 + 50; y0 = 58 + c0[1] * 112 + 40
-x1 = 18 + 5 * 104 + 50; y1 = 58 + 2 * 112 + 40
-QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(x0, y0)); esperar(0.05)
-for k in range(1, 21):
-    QTest.mouseMove(w, QPoint(int(x0 + (x1 - x0) * k / 20), int(y0 + (y1 - y0) * k / 20))); esperar(0.01)
-QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(x1, y1)); esperar(0.5)
-ok(conf().get('pos', {}).get('contrato.pdf') == [5, 2], 'arrastado para (5,2) e guardado: %s' % conf().get('pos', {}).get('contrato.pdf'))
-# largar um ficheiro de fora (mesmo disco: move; nome repetido: "baixado (2).zip")
+mesa2 = None
+for o in app.topLevelWindows():
+    x = o.findChild(QQuickItem, 'mesa2') if hasattr(o, 'findChild') else None
+    if x: mesa2 = x
 from PySide6.QtCore import QMetaObject, Q_ARG
-QMetaObject.invokeMethod(mesa, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(fora, 'baixado.zip')]), Q_ARG('QVariant', 900), Q_ARG('QVariant', 500))
+# arrastar o contrato para (5,2) do mesmo ecrã (o largar na mesa com o próprio ficheiro)
+QMetaObject.invokeMethod(mesa, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(mesa_dir, 'contrato.pdf')]),
+                         Q_ARG('QVariant', 18 + 5 * 104 + 10), Q_ARG('QVariant', 58 + 2 * 112 + 10), Q_ARG('QVariant', ''))
+esperar(0.5)
+ok(conf().get('pos', {}).get('contrato.pdf') == [5, 2, 'HDMI-1'], 'mudou de lugar no mesmo ecrã: %s' % conf().get('pos', {}).get('contrato.pdf'))
+ok(os.path.exists(os.path.join(mesa_dir, 'contrato.pdf')), 'o ficheiro não saiu da mesa')
+# levar a foto para o outro ecrã
+QMetaObject.invokeMethod(mesa2, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(mesa_dir, 'foto.png')]),
+                         Q_ARG('QVariant', 30), Q_ARG('QVariant', 70), Q_ARG('QVariant', ''))
+esperar(3)
+l1 = mesa.property('lugares'); l2 = mesa2.property('lugares')
+ok('foto.png' in l2 and 'foto.png' not in l1, 'a foto passou para o outro ecrã')
+# largar um ficheiro de fora em cima da pasta Projetos: vai para dentro dela
+open(os.path.join(fora, 'para-projetos.txt'), 'w').write('p')
+QMetaObject.invokeMethod(mesa, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(fora, 'para-projetos.txt')]),
+                         Q_ARG('QVariant', 0), Q_ARG('QVariant', 0), Q_ARG('QVariant', os.path.join(mesa_dir, 'Projetos')))
+esperar(0.8)
+ok(os.path.exists(os.path.join(mesa_dir, 'Projetos', 'para-projetos.txt')), 'largado em cima da pasta: foi para dentro')
+# largar um ficheiro de fora (mesmo disco: move; nome repetido: "baixado (2).zip")
+QMetaObject.invokeMethod(mesa, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(fora, 'baixado.zip')]), Q_ARG('QVariant', 900), Q_ARG('QVariant', 500), Q_ARG('QVariant', ''))
 esperar(1.2)
 ok(os.path.exists(os.path.join(mesa_dir, 'baixado (2).zip')) and not os.path.exists(os.path.join(fora, 'baixado.zip')), 'largado: movido como "baixado (2).zip", sem escrever por cima')
 ok(open(os.path.join(mesa_dir, 'baixado.zip')).read() == 'outro', 'o que já lá estava ficou igual')

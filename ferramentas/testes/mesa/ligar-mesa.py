@@ -15,14 +15,14 @@ if M in s:
     print('já ligado'); sys.exit(0)
 linhas = s.split('\n')
 i_menu = next(i for i, l in enumerate(linhas) if re.match(r'^    C\.Menu \{', l))
-linhas.insert(i_menu, '    Mesa { id: mesa; anchors.fill: parent; visible: fundo.principal && !fundo.aoVivo; fundo: fundo }' + M)
+linhas.insert(i_menu, '    Mesa { id: mesa; anchors.fill: parent; visible: !fundo.aoVivo; fundo: fundo }' + M)
 i_conf = next(i for i, l in enumerate(linhas) if 'text: "Configurações…"' in l)
 novas = [
-    '        C.MenuItem { separator: true; visible: fundo.principal }' + M,
-    '        C.MenuItem { visible: fundo.principal; text: mesa.mostrar ? "Esconder os ícones da área de trabalho" : "Mostrar os ícones da área de trabalho"; icon: "user-desktop"; onClicked: mesa.alternar() }' + M,
-    '        C.MenuItem { visible: fundo.principal && mesa.mostrar; text: "Nova pasta"; icon: "folder-new"; onClicked: mesa.novaPasta() }' + M,
-    '        C.MenuItem { visible: fundo.principal && mesa.mostrar; text: "Organizar os ícones"; icon: "view-sort-ascending"; onClicked: mesa.organizar() }' + M,
-    '        C.MenuItem { visible: fundo.principal; text: "Abrir a pasta da área de trabalho"; icon: "folder-open"; onClicked: Sistema.executar("carinaeos-arquivos " + Areas.aspas(mesa.pasta)) }' + M,
+    '        C.MenuItem { separator: true }' + M,
+    '        C.MenuItem { text: mesa.mostrar ? "Esconder os ícones da área de trabalho" : "Mostrar os ícones da área de trabalho"; icon: "user-desktop"; onClicked: mesa.alternar() }' + M,
+    '        C.MenuItem { visible: mesa.mostrar; text: "Nova pasta"; icon: "folder-new"; onClicked: mesa.novaPasta() }' + M,
+    '        C.MenuItem { visible: mesa.mostrar; text: "Organizar os ícones"; icon: "view-sort-ascending"; onClicked: mesa.organizar() }' + M,
+    '        C.MenuItem { text: "Abrir a pasta da área de trabalho"; icon: "folder-open"; onClicked: Sistema.executar("carinaeos-arquivos " + Areas.aspas(mesa.pasta)) }' + M,
 ]
 linhas[i_conf + 1:i_conf + 1] = novas
 open(f, 'w', encoding='utf-8').write('\n'.join(linhas))
