@@ -197,11 +197,13 @@ Item {
         // os ícones da própria mesa (deste ou de outro ecrã): só mudam de lugar
         if (daqui.length) {
             const p = Object.assign({}, conf.pos || {});
-            const ancora = ancoraLargar && daqui.indexOf(ancoraLargar) >= 0 && p[ancoraLargar] ? emPixeis(p[ancoraLargar]) : null;
+            // onde cada um estava (no ecrã de onde vieram: o que está guardado; aqui: onde se vê)
+            const onde = (n) => lugares[n] ? lugares[n] : (p[n] ? emPixeis(p[n]) : null);
+            const ancora = ancoraLargar && daqui.indexOf(ancoraLargar) >= 0 ? onde(ancoraLargar) : null;
             const base = lugarEm(x, y, 0);
             daqui.forEach((n, i) => {
-                if (ancora && p[n]) {
-                    const q0 = emPixeis(p[n]);
+                const q0 = onde(n);
+                if (ancora && q0) {
                     p[n] = [base[0] + q0[0] - ancora[0], base[1] + q0[1] - ancora[1], ecra, "p"];
                 } else p[n] = lugarEm(x, y, i);
             });
@@ -293,14 +295,17 @@ Item {
         property point inicio
         property bool aDesenhar: false
         property var antes: ({})
+        property bool moveu: false
         onPressed: (ev) => {
             inicio = Qt.point(ev.x, ev.y);
             aDesenhar = false;
+            moveu = false;
             antes = (ev.modifiers & Qt.ControlModifier) ? Object.assign({}, mesa.escolhidos) : {};
         }
         onPositionChanged: (ev) => {
             if (!aDesenhar && Math.abs(ev.x - inicio.x) + Math.abs(ev.y - inicio.y) < 6) return;
             aDesenhar = true;
+            moveu = true;
             caixa.x = Math.min(inicio.x, ev.x); caixa.y = Math.min(inicio.y, ev.y);
             caixa.width = Math.abs(ev.x - inicio.x); caixa.height = Math.abs(ev.y - inicio.y);
             const e = Object.assign({}, antes);
@@ -313,7 +318,7 @@ Item {
             mesa.escolhidos = e;
         }
         onReleased: aDesenhar = false
-        onClicked: (ev) => { if (!aDesenhar && !(ev.modifiers & Qt.ControlModifier)) { mesa.escolhidos = {}; mesa.escolhido = ""; } }
+        onClicked: (ev) => { if (!moveu && !(ev.modifiers & Qt.ControlModifier)) { mesa.escolhidos = {}; mesa.escolhido = ""; } }
         Rectangle {
             id: caixa
             visible: laco.aDesenhar
