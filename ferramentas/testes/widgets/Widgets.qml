@@ -551,7 +551,9 @@ Item {
             id: nota
             property var cartao
             readonly property string ficheiro: cartao ? widgets.pastaNotas + "/notas-" + cartao.dados.id + ".txt" : ""
-            onFicheiroChanged: if (ficheiro) area.text = Sistema.lerTexto(ficheiro) || ""
+            property bool carregando: false
+            onFicheiroChanged: if (ficheiro) { carregando = true; area.text = Sistema.lerTexto(ficheiro) || ""; carregando = false; }
+            readonly property bool existe: cartao !== null && (widgets.conf.lista || []).some(w => w.id === cartao.dados.id)
             Texto { id: titulo; text: "Notas"; font.pixelSize: 13; font.weight: Font.DemiBold; opacity: 0.85 }
             QQC2.ScrollView {
                 anchors.top: titulo.bottom; anchors.topMargin: 6
@@ -569,14 +571,15 @@ Item {
                     padding: 0
                     onPressed: { Sistema.focarTeclado(widgets.fundo); forceActiveFocus(); }
                     onActiveFocusChanged: if (nota.cartao) nota.cartao.editando = activeFocus
-                    onTextChanged: guardar.restart()
+                    onTextChanged: if (!nota.carregando) guardar.restart()
                     Keys.onEscapePressed: focus = false
                 }
             }
             Timer {
                 id: guardar
                 interval: 700
-                onTriggered: if (nota.ficheiro && (Sistema.lerTexto(nota.ficheiro) || "") !== area.text) Sistema.gravarTexto(nota.ficheiro, area.text)
+                // (uma nota que acabou de ser removida já não se grava)
+                onTriggered: if (nota.ficheiro && nota.existe && (Sistema.lerTexto(nota.ficheiro) || "") !== area.text) Sistema.gravarTexto(nota.ficheiro, area.text)
             }
             // para arrastar uma nota enquanto se escreve: pela barra de cima
             MouseArea {
