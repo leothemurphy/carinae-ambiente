@@ -1605,7 +1605,12 @@ static void comecar_arrastar(struct wl_listener *l, void *data) {
 /* a janela debaixo do ponto. *sup = superfície da app (NULL se for a nossa moldura) */
 static struct janela *janela_em(struct servidor *s, double lx, double ly, struct wlr_surface **sup, double *sx, double *sy) {
     *sup = NULL;
+    /* o desenho que acompanha o rato ao arrastar fica mesmo debaixo do ponteiro: não conta como janela
+       (senão o "largar" ia para ele e ninguém o recebia) */
+    bool icone = s->icone_arrasto && s->icone_arrasto->node.enabled;
+    if (icone) wlr_scene_node_set_enabled(&s->icone_arrasto->node, false);
     struct wlr_scene_node *no = wlr_scene_node_at(&s->cena->tree.node, lx, ly, sx, sy);
+    if (icone) wlr_scene_node_set_enabled(&s->icone_arrasto->node, true);
     if (!no || no->type != WLR_SCENE_NODE_BUFFER) return NULL;
     struct wlr_scene_buffer *buf = wlr_scene_buffer_from_node(no);
     struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(buf);
