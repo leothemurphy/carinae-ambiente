@@ -144,6 +144,7 @@ QMetaObject.invokeMethod(mesa, 'receber', Q_ARG('QVariant', ['file://' + os.path
                          Q_ARG('QVariant', 700), Q_ARG('QVariant', 400), Q_ARG('QVariant', ''))
 esperar(0.5)
 depois = v2(mesa.property('lugares'))
+print('   antes', antes, 'depois', {n: depois.get(n) for n in antes}, 'pos', {n: conf().get('pos', {}).get(n) for n in antes})
 dx = depois['ata.txt'][0] - depois['contrato.pdf'][0]; dy = depois['ata.txt'][1] - depois['contrato.pdf'][1]
 ok(depois['contrato.pdf'] == [700 - 49, 400 - 36] and [dx, dy] == [antes['ata.txt'][0] - antes['contrato.pdf'][0], antes['ata.txt'][1] - antes['contrato.pdf'][1]],
    'vários juntos: o arrastado fica debaixo do ponteiro e os outros à volta, como estavam')
