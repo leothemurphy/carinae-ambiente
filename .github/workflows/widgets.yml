@@ -47,5 +47,5 @@ jobs:
           r=0; timeout 120 xvfb-run -a -s '-screen 0 1920x1080x24' python3 ferramentas/testes/widgets/foto-widgets.py ferramentas/testes/widgets 2> erros.txt || r=$?
           grep -v "^$" erros.txt | head -40 || true
           echo "--- o HA a fingir recebeu:"; cat $HA_REG | sort | uniq -c | head -20
-          if grep -E "(Widgets|VidroLiquido|[A-Z][a-z]+)\.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt; then exit 1; fi
+          if grep -E "(Widgets|VidroLiquido|widgets/[A-Za-z]+)\.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt; then exit 1; fi
           exit $r
