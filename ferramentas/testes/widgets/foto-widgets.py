@@ -96,7 +96,7 @@ shutil.copytree(os.path.join(pasta, 'widgets'), os.path.join(d, 'widgets'))
 open(os.path.join(d, 'Main.qml'), 'w').write('''import QtQuick
 import QtQuick.Window
 Window { id: fundo; width: 1920; height: 1080; visible: true; color: "#2b2347"
-    property var ecra: ({ name: "HDMI-1" }); property bool principal: true
+    property var ecra: Qt.application.screens[0]; property bool principal: true
     Image { id: imagem; anchors.fill: parent; source: "file://" + ajudante.casa + "/papel.jpg"; fillMode: Image.PreserveAspectCrop }
     Widgets { id: widgets; objectName: "widgets"; anchors.fill: parent; z: 1; fundo: fundo; papel: imagem
               ajudanteCasa: "''' + os.path.join(pasta, 'widgets-casa.py') + '''" }
@@ -201,6 +201,23 @@ ok(len(conf()['lista']) == len(L), 'removido')
 QMetaObject.invokeMethod(wg, 'mudarAparencia', Q_ARG('QVariant', 'liquido')); esperar(2)
 ok(conf().get('aparencia') == 'liquido' and wg.property('liquido'), 'aparência: vidro líquido')
 tirar('liquido')
+# cor e opacidade (de um widget, depois em todos)
+QMetaObject.invokeMethod(wg, 'mudar', Q_ARG('QVariant', 'casa-a'), Q_ARG('QVariant', {'cor': '#1d4e89', 'opac': 0.7})); esperar(1)
+c = [x for x in conf()['lista'] if x['id'] == 'casa-a'][0]
+ok(c.get('cor') == '#1d4e89' and c.get('opac') == 0.7, 'Casa com cor azul a 70%')
+tirar('liquido-cor')
+QMetaObject.invokeMethod(wg, 'mudarAparencia', Q_ARG('QVariant', 'escuro')); esperar(1.5)
+tirar('escuro-cor')
+# levar um widget para o outro monitor (só se o teste tiver dois)
+ss = app.screens()
+print('   ecrãs:', [(x.name(), x.geometry().getRect()) for x in ss])
+if len(ss) > 1:
+    QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(1610, 330)); esperar(0.05)
+    for k in range(1, 26):
+        QTest.mouseMove(w, QPoint(1610 + k * 24, 330)); esperar(0.02)
+    QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(2210, 330)); esperar(1.5)
+    c = [x for x in conf()['lista'] if x['id'] == 'contagem-a'][0]
+    ok(c.get('ecra') == ss[1].name() and c['x'] < 600, 'a Contagem passou para o outro monitor: %s %s,%s' % (c.get('ecra'), c['x'], c['y']))
 # a nota removida apaga o texto
 QMetaObject.invokeMethod(wg, 'remover', Q_ARG('QVariant', 'notas-a')); esperar(1.2)
 ok(not os.path.exists(fn), 'remover a nota apaga o texto dela')

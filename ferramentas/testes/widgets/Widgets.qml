@@ -65,7 +65,7 @@ Item {
     }
     function copia() { return JSON.parse(JSON.stringify(conf)); }
     Component.onCompleted: ler()
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: widgets.ler() }   // o outro ecrã pode ter mudado
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: widgets.ler() }   // o outro ecrã pode ter mudado
 
     // os ecrãs ligados agora: um widget de um ecrã desligado aparece no principal
     function ecraLigado(n) {
@@ -103,10 +103,35 @@ Item {
         gravar(c);
         if (w && w.tipo === "notas") Sistema.correr("rm -f " + aspas(pastaNotas + "/notas-" + id + ".txt"), function () {});
     }
+    // largar um widget: se o meio dele ficou noutro monitor, passa para esse monitor
+    function ecraPorNome(n) {
+        const ss = Qt.application.screens;
+        for (let i = 0; i < ss.length; i++) if (ss[i].name === n) return ss[i];
+        return null;
+    }
     function mover(id, x, y, l, a) {
         const c = copia();
         const w = c.lista.find(z => z.id === id);
         if (!w) return;
+        const eu = ecraPorNome(ecra);
+        if (eu) {
+            let gx = eu.virtualX + x + l / 2, gy = eu.virtualY + y + a / 2;
+            // largado mesmo na beira do ecrã (o rato já não "vê" além dela): conta como para lá da beira
+            if (gx > eu.virtualX + eu.width - 30) gx += l / 2 + 40;
+            else if (gx < eu.virtualX + 30) gx -= l / 2 + 40;
+            if (gy > eu.virtualY + eu.height - 30) gy += a / 2 + 40;
+            else if (gy < eu.virtualY + 30) gy -= a / 2 + 40;
+            const ss = Qt.application.screens;
+            for (let i = 0; i < ss.length; i++) {
+                const o = ss[i];
+                if (o.name === ecra || gx < o.virtualX || gx >= o.virtualX + o.width || gy < o.virtualY || gy >= o.virtualY + o.height) continue;
+                w.ecra = o.name;
+                w.x = Math.round(Math.max(8, Math.min(o.width - l - 8, gx - o.virtualX - l / 2)));
+                w.y = Math.round(Math.max(44, Math.min(o.height - a - 70, gy - o.virtualY - a / 2)));
+                gravar(c);
+                return;
+            }
+        }
         const p = dentro(x, y, l, a);
         w.x = p.x; w.y = p.y; w.ecra = ecra;
         gravar(c);

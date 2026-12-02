@@ -44,7 +44,7 @@ jobs:
           cp dados/usr/share/carinaeos/casa/mdi.json dados/usr/share/carinaeos/casa/mdi.ttf /usr/local/share/carinaeos/casa/
           export HA_REG=/tmp/ha.txt; python3 ferramentas/testes/widgets/ha-a-fingir.py $HA_REG & sleep 1
           export QT_QPA_PLATFORM=xcb HOME=$PWD/casa; mkdir -p $HOME
-          r=0; timeout 120 xvfb-run -a -s '-screen 0 1920x1080x24' python3 ferramentas/testes/widgets/foto-widgets.py ferramentas/testes/widgets 2> erros.txt || r=$?
+          r=0; timeout 120 xvfb-run -a -s '-screen 0 1920x1080x24 -screen 1 1920x1080x24 +xinerama' python3 ferramentas/testes/widgets/foto-widgets.py ferramentas/testes/widgets 2> erros.txt || r=$?
           grep -v "^$" erros.txt | head -40 || true
           echo "--- o HA a fingir recebeu:"; cat $HA_REG | sort | uniq -c | head -20
           if grep -E "(Widgets|VidroLiquido|widgets/[A-Za-z]+)\.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt; then exit 1; fi
