@@ -29,16 +29,16 @@ Item {
     Timer { interval: 600000; running: fot.w.visible; repeat: true; onTriggered: fot.procurar() }
     function seguinte() { if (lista.length) atual = (atual + 1) % lista.length; }
     readonly property string foto: lista.length ? "file://" + lista[atual] : ""
-    // duas imagens que se cruzam suavemente
+    // duas imagens que se cruzam suavemente: a nova carrega na que está escondida e depois troca
     property bool emA: true
     onFotoChanged: { if (emA) b.source = foto; else a.source = foto; emA = !emA; }
     Rectangle {
         anchors.fill: parent; anchors.margins: -8
         radius: 16; color: Qt.rgba(0, 0, 0, 0.18); clip: true
         Image { id: a; anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(640, 640)
-                opacity: !fot.emA && status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 900 } } }
-        Image { id: b; anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(640, 640)
                 opacity: fot.emA && status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 900 } } }
+        Image { id: b; anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(640, 640)
+                opacity: !fot.emA && status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 900 } } }
         Texto {
             visible: fot.lista.length === 0 && !fot.cartao.editando
             anchors.centerIn: parent; width: parent.width - 30
