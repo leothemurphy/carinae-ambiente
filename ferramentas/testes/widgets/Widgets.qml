@@ -25,9 +25,9 @@ Item {
     property point ultimoClique: Qt.point(width - 380, 90)
 
     readonly property var tipos: [
-        { tipo: "relogio", nome: "Relógio e tempo", texto: "As horas, a data e o tempo lá fora", icone: "preferences-system-time", l: 330, a: 176 },
+        { tipo: "relogio", nome: "Relógio e tempo", texto: "As horas, a data e o tempo lá fora", icone: "preferences-system-time", l: 330, a: 134 },
         { tipo: "musica", nome: "A tocar agora", texto: "O que está a tocar, com a capa e os botões", icone: "multimedia-player", l: 350, a: 132 },
-        { tipo: "pc", nome: "Estado do PC", texto: "Processador, memória, disco e temperatura", icone: "utilities-system-monitor", l: 290, a: 188 },
+        { tipo: "pc", nome: "Estado do PC", texto: "Processador, memória, disco e temperatura", icone: "utilities-system-monitor", l: 290, a: 196 },
         { tipo: "notas", nome: "Notas rápidas", texto: "Um papel para apontar coisas", icone: "accessories-text-editor", l: 270, a: 230 }
     ]
     function tipoDe(t) { for (const x of tipos) if (x.tipo === t) return x; return tipos[0]; }
@@ -116,7 +116,8 @@ Item {
             readonly property var tipo: widgets.tipoDe(dados.tipo)
             property bool editando: false
             x: dados.x; y: dados.y
-            width: tipo.l; height: tipo.a
+            width: tipo.l
+            height: conteudo.item && conteudo.item.altura > 0 ? conteudo.item.altura + 32 : tipo.a
             radius: 22
             color: Qt.rgba(0.07, 0.06, 0.11, 0.46)
             border.width: 1
@@ -144,6 +145,7 @@ Item {
                 }
             }
             Loader {
+                id: conteudo
                 anchors.fill: parent
                 anchors.margins: 16
                 sourceComponent: cartao.dados.tipo === "relogio" ? compRelogio
@@ -449,6 +451,7 @@ Item {
         Item {
             id: pc
             property var cartao
+            readonly property real altura: colunaPc.implicitHeight
             property var antes: null
             property real cpu: 0
             property real ram: 0
@@ -509,7 +512,8 @@ Item {
             Timer { interval: 3000; running: widgets.visible; repeat: true; onTriggered: pc.ler() }
             Timer { interval: 60000; running: widgets.visible; repeat: true; onTriggered: pc.lerDisco() }
             Column {
-                anchors.fill: parent
+                id: colunaPc
+                anchors.left: parent.left; anchors.right: parent.right
                 spacing: 9
                 Texto { text: pc.ligado || "Estado do PC"; font.pixelSize: 12; opacity: 0.75 }
                 Barra { nome: "Processador"; valor: pc.cpu; texto: Math.round(pc.cpu * 100) + "%" }
