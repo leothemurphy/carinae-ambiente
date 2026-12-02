@@ -415,6 +415,10 @@ def _maiores(ponto):
 
 def _problemas():
     p = []
+    # o que demora (as atualizações e, com o disco cheio, o tamanho das pastas) corre ao mesmo tempo
+    from concurrent.futures import ThreadPoolExecutor
+    fila = ThreadPoolExecutor(max_workers=3)
+    f_apt = fila.submit(_cmd, ['apt', 'list', '--upgradable'], 30)
 
     def junta(chave, titulo, descricao, icone, botao, fazer):
         p.append(dict(id='neb-v-' + chave, titulo=titulo, descricao=descricao, icone=icone, botao=botao,
@@ -433,11 +437,16 @@ def _problemas():
         total, livre = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
         if total and livre / total < 0.10:
             cheio = True
+            f_maiores = fila.submit(_maiores, ponto)
             junta('disco%d' % len(vistos), 'Disco quase cheio',
                   '%s: só %s livres (%d%% ocupado). Em baixo: o que ocupa mais' % (
                       nome, _tam(livre), round(100 * (1 - livre / total))),
                   'drive-harddisk', 'Abrir no Documentos', _abrir_pasta(ponto))
-            for tam, pasta in _maiores(ponto)[:6]:
+            try:
+                maiores = f_maiores.result(timeout=90)
+            except Exception:
+                maiores = []
+            for tam, pasta in maiores[:6]:
                 junta('pasta-' + pasta, _nome_pasta(pasta), '%s — abra e escolha o que apagar' % _tam(tam),
                       'folder', 'Abrir no Documentos', _abrir_pasta(pasta))
     lix = _tamanho_pasta(LIXEIRA) + _tamanho_pasta(MINIATURAS)
@@ -468,7 +477,11 @@ def _problemas():
     except Exception:
         pass
     # atualizações por instalar
-    out = _cmd(['apt', 'list', '--upgradable'], timeout=20)
+    try:
+        out = f_apt.result(timeout=40)
+    except Exception:
+        out = ''
+    fila.shutdown(wait=False)
     n = sum(1 for l in out.splitlines() if '/' in l and '[' in l)
     if n:
         junta('atualizar', '%d atualizações por instalar' % n, 'Manter o sistema atualizado também o deixa mais seguro',
@@ -505,7 +518,8 @@ def verificar(pronto=None):
                 lista = _problemas()
             except Exception:
                 lista = []
-            DIN.clear()
+            for k in [k for k in DIN if k.startswith('neb-v-')]:
+                del DIN[k]
             for x in lista:
                 f = x['fazer']
 

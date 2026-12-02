@@ -467,7 +467,7 @@ class Comando(QObject):
                 lista = AC.verificar(lambda: self.arquivosProntos.emit(g, self._arquivos) if g == self._gen else None)
                 if lista is None:
                     r.append(self._item('Verificar o computador', 'acao', 'A verificar o computador…',
-                                        'Disco, memória, temperatura, atualizações, serviços e internet',
+                                        'Disco, memória, temperatura, atualizações, serviços e internet — pode demorar um pouco',
                                         'security-high', 'neb-verificar', dict(botao='Aguarde')))
                 for x in lista or []:
                     r.append(self._item('Verificar o computador', 'acao', x['titulo'], x['descricao'], x['icone'],

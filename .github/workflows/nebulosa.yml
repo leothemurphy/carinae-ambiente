@@ -28,7 +28,7 @@ jobs:
         run: |
           export QT_QPA_PLATFORM=offscreen HOME=/tmp/casa; mkdir -p $HOME
           python3 -m py_compile /usr/local/share/carinaeos/comando/*.py
-          r=0; timeout 120 python3 ferramentas/testes/foto-nebulosa.py /usr/local/share/carinaeos/comando 2> erros.txt || r=$?
+          r=0; timeout 200 python3 ferramentas/testes/foto-nebulosa.py /usr/local/share/carinaeos/comando 2> erros.txt || r=$?
           grep -v "^$" erros.txt | head -30 || true
           ! grep -E "Main.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot)" erros.txt
           exit $r

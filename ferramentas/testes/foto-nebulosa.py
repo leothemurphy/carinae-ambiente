@@ -63,7 +63,7 @@ ok(w.property('title') == 'Nebulosa', 'título da janela: %s' % w.property('titl
 r = ver('limpar espaço', 0.5, 'espaco'); ok(any(x['alvo'] == 'neb-espaco' for x in r), 'limpar espaço')
 r = ver('o pc está lento', 0.5, 'lento'); ok(any(x['alvo'] == 'neb-lento' for x in r), 'pc lento')
 r = ver('verificar o pc', 0.2, 'verificar-a'); ok(any(x['alvo'] == 'neb-verificar' for x in r), 'a verificar…')
-r = ver('verificar o pc', 25, 'verificar'); ok(any(x['alvo'].startswith('neb-v-') for x in r), 'verificar: resultado')
+r = ver('verificar o pc', 60, 'verificar'); ok(any(x['alvo'].startswith('neb-v-') for x in r), 'verificar: resultado')
 r = ver('nota: comprar pão', 0.3, 'nota'); ok(any(x['alvo'] == 'neb-nota' for x in r), 'nota')
 r = ver('lembrar de ligar à Ana amanhã às 18h', 0.3, 'lembrete'); ok(any(x['alvo'] == 'neb-lembrete' for x in r), 'lembrete')
 i = next(k for k, x in enumerate(r) if x['alvo'] == 'neb-lembrete')
