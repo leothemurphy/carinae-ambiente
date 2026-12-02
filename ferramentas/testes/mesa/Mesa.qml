@@ -73,8 +73,14 @@ Item {
     }
     function q(t) { return Areas.aspas(t); }
 
-    // ---- onde fica cada ícone: o lugar guardado, ou o primeiro livre (em colunas, de cima para baixo)
+    // ---- onde fica cada ícone: no sítio exato onde foi largado (píxeis) ou, se ainda não tem sítio,
+    //      no primeiro lugar livre da grelha (em colunas, de cima para baixo)
+    readonly property int meioX: (celL - 6) / 2      // o ponto do ícone que fica debaixo do ponteiro
+    readonly property int meioY: 36
     property var lugares: ({})
+    function emPixeis(p) {
+        return p[3] === "p" ? [p[0], p[1]] : [margemX + p[0] * celL, topo + p[1] * celA];   // antes era célula
+    }
     function arrumar() {
         const pos = (conf.pos || {});
         const ocupado = {};
@@ -90,31 +96,25 @@ Item {
         };
         for (const n of nomes) {
             const p = pos[n];
-            if (!meu(n)) continue;
-            if (p && (!p[2] || p[2] === ecra) && p[0] < colunas && p[1] < linhas && !ocupado[celula(p[0], p[1])]) {
-                r[n] = p; ocupado[celula(p[0], p[1])] = true;
-            }
+            if (!p || !meu(n)) continue;
+            const q = emPixeis(p);
+            q[0] = Math.max(0, Math.min(width - celL, q[0]));
+            q[1] = Math.max(topo - 20, Math.min(height - celA - 20, q[1]));
+            r[n] = q;
+            ocupado[celula(Math.round((q[0] - margemX) / celL), Math.round((q[1] - topo) / celA))] = true;
         }
         let c = 0, l = 0;
         for (const n of nomes) {
             if (r[n] || !meu(n)) continue;
             while (ocupado[celula(c, l)] && c < colunas) { l++; if (l >= linhas) { l = 0; c++; } }
-            r[n] = [Math.min(c, colunas - 1), l];
+            r[n] = [margemX + Math.min(c, colunas - 1) * celL, topo + l * celA];
             ocupado[celula(c, l)] = true;
         }
         lugares = r;
     }
-    function guardarLugar(nome, c, l) {
-        const p = Object.assign({}, conf.pos || {});
-        // se já lá estava outro, troca com ele
-        for (const k in lugares) {
-            if (k !== nome && lugares[k][0] === c && lugares[k][1] === l && lugares[nome]) p[k] = [lugares[nome][0], lugares[nome][1], ecra];
-        }
-        p[nome] = [c, l, ecra];
-        const cf = Object.assign({}, conf);
-        cf.pos = p;
-        gravarConf(cf);
-        arrumar();
+    // o sítio de um ícone largado com o ponteiro em (x, y): o ícone fica debaixo do ponteiro
+    function lugarEm(x, y, i) {
+        return [Math.round(x - meioX), Math.round(y - meioY + (i || 0) * celA), ecra, "p"];
     }
     function celulaEm(x, y) {
         return [Math.max(0, Math.min(colunas - 1, Math.round((x - margemX) / celL))),
@@ -158,7 +158,7 @@ Item {
                        + "mkdir -p \"$d/$n\" && printf %s \"$n\"", function (nome) {
             nome = (nome || "").trim();
             if (!nome) return;
-            if (x !== undefined && x !== null) { const lg = Object.assign({}, mesa.largadoEm); lg[nome] = mesa.celulaEm(x, y).concat([mesa.ecra]); mesa.largadoEm = lg; }
+            if (x !== undefined && x !== null) { const lg = Object.assign({}, mesa.largadoEm); lg[nome] = mesa.lugarEm(x, y); mesa.largadoEm = lg; }
             mesa.escolhido = nome;
             mesa.comecarNome(nome);
         });
@@ -179,18 +179,11 @@ Item {
         }
         // os ícones da própria mesa (deste ou de outro ecrã): só mudam de lugar
         if (daqui.length) {
-            const cel0 = celulaEm(x, y);
             const p = Object.assign({}, conf.pos || {});
-            let c = cel0[0], l = cel0[1];
-            for (const n of daqui) {
-                for (const k in lugares) if (k !== n && lugares[k][0] === c && lugares[k][1] === l && p[n]) p[k] = p[n];
-                p[n] = [c, l, ecra];
-                l++; if (l >= linhas) { l = 0; c++; }
-            }
+            daqui.forEach((n, i) => { p[n] = lugarEm(x, y, i); });
             const cf = Object.assign({}, conf); cf.pos = p; gravarConf(cf);
         }
         if (!caminhos.length) return;
-        const cel = celulaEm(x, y);
         let script = "d=" + q(alvo) + "; for f in";
         for (const p of caminhos) script += " " + q(p);
         script += "; do b=$(basename \"$f\"); a=\"$d/$b\"; i=2; while [ -e \"$a\" ]; do "
@@ -200,11 +193,10 @@ Item {
         Sistema.correr(script, function (saida) {
             if (dentro) return;
             const lg = Object.assign({}, mesa.largadoEm);
-            let c = cel[0], l = cel[1];
+            let i = 0;
             for (const n of (saida || "").split("\n")) {
                 if (!n) continue;
-                lg[n] = [c, l, mesa.ecra];
-                l++; if (l >= mesa.linhas) { l = 0; c++; }
+                lg[n] = mesa.lugarEm(x, y, i++);
             }
             mesa.largadoEm = lg;
         });
@@ -273,7 +265,11 @@ Item {
         anchors.fill: parent
         enabled: mesa.mostrar && mesa.pasta !== ""
         keys: ["text/uri-list"]
+        onEntered: (ev) => mesa.seguir(ev.source, ev.x, ev.y)
+        onPositionChanged: (ev) => mesa.seguir(ev.source, ev.x, ev.y)
+        onExited: mesa.fonte = null
         onDropped: (ev) => {
+            mesa.fonte = null;
             if (!ev.hasUrls) return;
             mesa.receber(ev.urls, ev.x, ev.y, "");
             ev.acceptProposedAction();
@@ -287,7 +283,7 @@ Item {
             required property string fileName
             required property string filePath
             required property bool fileIsDir
-            readonly property var lugar: mesa.lugares[fileName] || [0, 0]
+            readonly property var lugar: mesa.lugares[fileName] || [mesa.margemX, mesa.topo]
             visible: mesa.lugares[fileName] !== undefined
             property var imagem: null           // o desenho do ícone, para ir com o rato ao arrastar
             readonly property bool escolhido: mesa.escolhido === fileName
@@ -295,8 +291,8 @@ Item {
             readonly property var infoAtalho: eAtalho ? mesa.atalho(filePath) : null
             width: mesa.celL - 6
             height: mesa.celA - 6
-            x: mesa.margemX + lugar[0] * mesa.celL
-            y: mesa.topo + lugar[1] * mesa.celA
+            x: lugar[0]
+            y: lugar[1]
             z: 1
             Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
@@ -312,7 +308,12 @@ Item {
                               "text/plain": icone.filePath })
             // no Wayland, com a Gravidade-wl antiga, o desenho ficava por baixo do rato e "apanhava" o largar:
             // aí vai só o cursor (ver semDesenho)
-            Drag.imageSource: mesa.semDesenho || !icone.imagem ? "" : icone.imagem.url
+            Drag.imageSource: ""                 // o desenho que segue o rato é o "fantasma" da mesa (em baixo)
+            // o que o fantasma precisa de saber (o fantasma pode estar noutro ecrã)
+            readonly property string fNome: icone.eAtalho && icone.infoAtalho && icone.infoAtalho.nome ? icone.infoAtalho.nome : icone.fileName
+            readonly property string fCaminho: icone.filePath
+            readonly property string fIcone: icone.eAtalho && icone.infoAtalho ? icone.infoAtalho.icone : mesa.iconePara(icone.fileName, icone.fileIsDir)
+            readonly property bool fImagem: mesa.eImagem(icone.fileName)
             Drag.onDragFinished: (acao) => mesa.registar("arrastar " + icone.fileName + " acabou: " +
                 (acao === Qt.MoveAction ? "movido" : acao === Qt.CopyAction ? "copiado" : "ninguém aceitou"))
             Drag.hotSpot.x: width / 2
@@ -388,7 +389,10 @@ Item {
                 anchors.fill: parent
                 enabled: icone.fileIsDir
                 keys: ["text/uri-list"]
+                onEntered: (ev) => { const p = mapToItem(mesa, ev.x, ev.y); mesa.seguir(ev.source, p.x, p.y); }
+                onPositionChanged: (ev) => { const p = mapToItem(mesa, ev.x, ev.y); mesa.seguir(ev.source, p.x, p.y); }
                 onDropped: (ev) => {
+                    mesa.fonte = null;
                     if (!ev.hasUrls) return;
                     mesa.receber(ev.urls, 0, 0, icone.filePath);
                     ev.acceptProposedAction();
@@ -401,8 +405,6 @@ Item {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 // o desenho para o arrastar prepara-se quando o rato passa por cima (já está pronto ao arrastar)
-                onContainsMouseChanged: if (containsMouse && !icone.imagem && !mesa.semDesenho)
-                    corpo.grabToImage(function (r) { icone.imagem = r; }, Qt.size(corpo.width, corpo.height))
                 onClicked: (ev) => {
                     mesa.escolhido = icone.fileName;
                     if (ev.button === Qt.RightButton) {
@@ -414,6 +416,49 @@ Item {
                 }
                 onDoubleClicked: (ev) => { if (ev.button === Qt.LeftButton) mesa.abrir(icone.fileName); }
             }
+        }
+    }
+
+    // ---- o fantasma: o ícone que se está a arrastar, colado ao ponteiro
+    property var fonte: null
+    property real fx: 0
+    property real fy: 0
+    function seguir(src, x, y) {
+        fonte = src && src.fCaminho !== undefined ? src : null;
+        fx = x; fy = y;
+    }
+    Item {
+        id: fantasma
+        visible: mesa.fonte !== null
+        z: 100
+        x: mesa.fx - mesa.meioX
+        y: mesa.fy - mesa.meioY
+        width: mesa.celL - 6; height: mesa.celA - 6
+        opacity: 0.9
+        Rectangle { anchors.fill: parent; radius: 12; color: Qt.rgba(0.49, 0.30, 1, 0.30); border.color: Qt.rgba(1, 1, 1, 0.6) }
+        Image {
+            id: fMini
+            visible: mesa.fonte !== null && mesa.fonte.fImagem && status === Image.Ready
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 8; width: 60; height: 60
+            source: mesa.fonte !== null && mesa.fonte.fImagem ? "file://" + mesa.fonte.fCaminho : ""
+            sourceSize: Qt.size(120, 120)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+        }
+        C.Icon {
+            visible: !fMini.visible
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 6; width: 64; height: 64
+            source: mesa.fonte !== null ? mesa.fonte.fIcone : ""
+            fallback: "text-x-generic"
+        }
+        Text {
+            y: 74; width: parent.width - 6; anchors.horizontalCenter: parent.horizontalCenter
+            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+            text: mesa.fonte !== null ? mesa.fonte.fNome : ""
+            color: "white"; font.pixelSize: 12; font.weight: Font.DemiBold
+            style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.6); textFormat: Text.PlainText
         }
     }
 

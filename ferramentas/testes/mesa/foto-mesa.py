@@ -81,6 +81,7 @@ ok(mesa.property('pasta') == mesa_dir, 'a pasta: %s' % mesa.property('pasta'))
 lug = mesa.property('lugares'); lug = lug.toVariant() if hasattr(lug, 'toVariant') else lug
 ok(len(lug) == 7 and all(len(v) >= 2 for v in lug.values()), '7 ícones arrumados: %s' % sorted(lug))
 tirar('inicio')
+v2 = lambda x: x.toVariant() if hasattr(x, 'toVariant') else x
 mesa2 = None
 for o in app.topLevelWindows():
     x = o.findChild(QQuickItem, 'mesa2') if hasattr(o, 'findChild') else None
@@ -90,7 +91,9 @@ from PySide6.QtCore import QMetaObject, Q_ARG
 QMetaObject.invokeMethod(mesa, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(mesa_dir, 'contrato.pdf')]),
                          Q_ARG('QVariant', 18 + 5 * 104 + 10), Q_ARG('QVariant', 58 + 2 * 112 + 10), Q_ARG('QVariant', ''))
 esperar(0.5)
-ok(conf().get('pos', {}).get('contrato.pdf') == [5, 2, 'HDMI-1'], 'mudou de lugar no mesmo ecrã: %s' % conf().get('pos', {}).get('contrato.pdf'))
+ok(conf().get('pos', {}).get('contrato.pdf') == [18 + 5 * 104 + 10 - 49, 58 + 2 * 112 + 10 - 36, 'HDMI-1', 'p'], 'ficou exatamente onde se largou (o ícone debaixo do ponteiro): %s' % conf().get('pos', {}).get('contrato.pdf'))
+lg = v2(mesa.property('lugares'))
+ok(lg.get('contrato.pdf') == [18 + 5 * 104 + 10 - 49, 58 + 2 * 112 + 10 - 36], 'e é aí que aparece: %s' % lg.get('contrato.pdf'))
 ok(os.path.exists(os.path.join(mesa_dir, 'contrato.pdf')), 'o ficheiro não saiu da mesa')
 # levar a foto para o outro ecrã
 QMetaObject.invokeMethod(mesa2, 'receber', Q_ARG('QVariant', ['file://' + os.path.join(mesa_dir, 'foto.png')]),
