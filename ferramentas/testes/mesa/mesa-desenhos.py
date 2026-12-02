@@ -27,6 +27,22 @@ def tema():
     QIcon.setFallbackThemeName("Adwaita" if os.path.isdir("/usr/share/icons/Adwaita") else "hicolor")
 
 
+def procurar(nome):
+    """Último recurso: o ficheiro do ícone, procurado à mão nas pastas dos temas."""
+    import glob
+    temas = [QIcon.themeName(), "Adwaita", "hicolor"]
+    bases = [os.path.expanduser("~/.local/share/icons"), os.path.expanduser("~/.icons"), "/usr/share/icons"]
+    for t in temas:
+        for b in bases:
+            for n in (nome, nome + "-symbolic", "text-x-generic"):
+                for f in sorted(glob.glob(f"{b}/{t}/**/{n}.svg", recursive=True) +
+                                glob.glob(f"{b}/{t}/**/{n}.png", recursive=True), key=len):
+                    ic = QIcon(f)
+                    if not ic.isNull():
+                        return ic
+    return QIcon()
+
+
 def miniatura(caminho, lado):
     r = QImageReader(caminho)
     r.setAutoTransform(True)
@@ -67,6 +83,8 @@ def desenhar(item, w, h, destino):
             if not ic.isNull():
                 break
             ic = QIcon.fromTheme(alt)
+        if ic.isNull():
+            ic = procurar(nome)
         if not ic.isNull():
             p.drawPixmap((w - 64) // 2, 6, ic.pixmap(QSize(64, 64), 2.0).scaled(
                 64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation))

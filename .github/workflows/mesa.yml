@@ -40,7 +40,7 @@ jobs:
           convert -size 900x500 gradient:royalblue-orange $HOME/d/lago.jpg
           echo ola > "$HOME/d/Notas com um nome bem comprido.txt"; mkdir -p $HOME/d/Pasta
           printf '%s' "[{\"n\":\"lago.jpg\",\"c\":\"$HOME/d/lago.jpg\",\"img\":true,\"i\":\"image-jpeg\",\"t\":\"lago.jpg\"},{\"n\":\"Notas com um nome bem comprido.txt\",\"c\":\"$HOME/d/Notas com um nome bem comprido.txt\",\"img\":false,\"i\":\"text-x-generic\",\"t\":\"Notas com um nome bem comprido.txt\"},{\"n\":\"Pasta\",\"c\":\"$HOME/d/Pasta\",\"img\":false,\"i\":\"folder\",\"t\":\"Pasta\"}]" > /tmp/l.json
-          python3 ferramentas/testes/mesa/mesa-desenhos.py 104 112 < /tmp/l.json | tee /tmp/r.json
+          ls /usr/share/icons; find /usr/share/icons -name "folder*" | head -3; python3 ferramentas/testes/mesa/mesa-desenhos.py 104 112 < /tmp/l.json | tee /tmp/r.json
           python3 -c "import json;d=json.load(open('/tmp/r.json'));assert len(d)==3,d;print('ok desenhos', len(d))"
           t0=$(date +%s%N); python3 ferramentas/testes/mesa/mesa-desenhos.py 104 112 < /tmp/l.json >/dev/null; echo "segunda vez (da cache): $(( ($(date +%s%N)-t0)/1000000 )) ms"
           montage $(python3 -c "import json;print(' '.join(json.load(open('/tmp/r.json')).values()))") -background '#3a2a5a' -geometry +6+6 /tmp/d.png
