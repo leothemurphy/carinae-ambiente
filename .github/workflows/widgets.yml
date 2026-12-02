@@ -18,22 +18,34 @@ jobs:
             python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick python3-pyside6.qttest \
             qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qtquick-controls \
             qml6-module-qtquick-templates qml6-module-qt-labs-folderlistmodel qml6-module-qtqml-models qt6-svg-plugins \
-            qml6-module-qtqml qml6-module-qtquick-effects qt6-declarative-dev-tools imagemagick fonts-inter \
+            qml6-module-qtqml qml6-module-qtquick-effects qt6-declarative-dev-tools qt6-shader-baker imagemagick fonts-inter \
             xvfb xauth qt6-qpa-plugins libgl1-mesa-dri libegl1 >/dev/null
+      - name: Desenho do vidro líquido (qsb)
+        run: |
+          cd ferramentas/testes/widgets
+          Q=$(ls /usr/lib/qt6/bin/qsb /usr/lib/qt6/libexec/qsb 2>/dev/null | head -1)
+          $Q --glsl "100 es,120,150" --hlsl 50 --msl 12 -o widgets/vidro.frag.qsb widgets/vidro.frag
+          ls -la widgets/vidro.frag.qsb; md5sum widgets/vidro.frag.qsb
+          echo @qsb; base64 -w0 widgets/vidro.frag.qsb; echo; echo @fimqsb
       - name: Ligar no Fundo.qml (o do PC e o da ISO), com e sem os ícones, e ver a sintaxe
         run: |
           cd ferramentas/testes/widgets
-          /usr/lib/qt6/bin/qmlformat Widgets.qml > /dev/null && echo "ok sintaxe: Widgets.qml"
+          for f in Widgets.qml VidroLiquido.qml widgets/*.qml; do /usr/lib/qt6/bin/qmlformat $f > /dev/null && echo "ok sintaxe: $f"; done
           for f in Fundo-pc-x11.qml Fundo-sistema-wl.qml; do
             cp $f /tmp/$f; python3 ligar-widgets.py /tmp/$f; /usr/lib/qt6/bin/qmlformat /tmp/$f > /dev/null && echo "ok sintaxe: $f"
             python3 ligar-mesa.py /tmp/$f; python3 ligar-mesa.py /tmp/$f --tirar; python3 ligar-mesa.py /tmp/$f
             grep -c "CarinaeOS-widgets" /tmp/$f
             python3 ligar-widgets.py /tmp/$f --tirar; python3 ligar-mesa.py /tmp/$f --tirar; cmp $f /tmp/$f && echo "ok tirar: $f"
           done
-      - name: Relógio, música, PC, notas; adicionar, mover, remover
+      - name: Os widgets todos, o Casa com um Home Assistant a fingir
         run: |
+          mkdir -p /usr/local/share/carinaeos/comum /usr/local/share/carinaeos/casa
+          cp dados/usr/local/share/carinaeos/comum/casa_ha.py /usr/local/share/carinaeos/comum/
+          cp dados/usr/share/carinaeos/casa/mdi.json dados/usr/share/carinaeos/casa/mdi.ttf /usr/local/share/carinaeos/casa/
+          export HA_REG=/tmp/ha.txt; python3 ferramentas/testes/widgets/ha-a-fingir.py $HA_REG & sleep 1
           export QT_QPA_PLATFORM=xcb HOME=$PWD/casa; mkdir -p $HOME
-          r=0; timeout 90 xvfb-run -a -s '-screen 0 1400x900x24' python3 ferramentas/testes/widgets/foto-widgets.py ferramentas/testes/widgets 2> erros.txt || r=$?
-          grep -v "^$" erros.txt | head -30 || true
-          if grep -E "Widgets.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt; then exit 1; fi
+          r=0; timeout 120 xvfb-run -a -s '-screen 0 1920x1080x24' python3 ferramentas/testes/widgets/foto-widgets.py ferramentas/testes/widgets 2> erros.txt || r=$?
+          grep -v "^$" erros.txt | head -40 || true
+          echo "--- o HA a fingir recebeu:"; cat $HA_REG | sort | uniq -c | head -20
+          if grep -E "(Widgets|VidroLiquido|[A-Z][a-z]+)\.qml:[0-9]+.*(Error|TypeError|ReferenceError|Cannot|is not)" erros.txt; then exit 1; fi
           exit $r

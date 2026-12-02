@@ -1,27 +1,47 @@
 #!/usr/bin/python3
-"""Widgets da área de trabalho (Widgets.qml) sem ecrã: relógio e tempo, a tocar agora, estado do PC, notas.
-Adicionar, mover, escrever uma nota, remover. Fotos @foto/@fim.
-Uso: foto-widgets.py PASTA (HOME já a apontar para uma casa a fingir)"""
+"""Widgets da área de trabalho sem ecrã: os 14 widgets, o Casa com um Home Assistant a fingir, mover,
+escrever uma nota, marcar uma tarefa, adicionar, remover, vidro escuro e vidro líquido. Fotos @foto/@fim.
+Uso: foto-widgets.py PASTA (HOME já a apontar para uma casa a fingir; o HA a fingir em 127.0.0.1:18123)"""
 import base64, json, os, shutil, sys, subprocess, tempfile, time
-os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from PySide6.QtCore import QObject, Slot, Property, Signal, QBuffer, QIODevice, QMetaObject, Q_ARG, Qt, QPoint
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QObject, Slot, Property, Signal, QBuffer, QIODevice, QMetaObject, Q_ARG, Qt, QPoint, QEvent
+from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem  # noqa: F401
 from PySide6.QtTest import QTest
 pasta = os.path.abspath(sys.argv[1])
 casa = os.environ['HOME']
 cfg = os.path.join(casa, '.config/carinaeos'); os.makedirs(cfg, exist_ok=True)
+json.dump({'url': 'http://127.0.0.1:18123', 'token': 'a-fingir', 'nome': 'Casa do Leo'}, open(os.path.join(cfg, 'casa.json'), 'w'))
 subprocess.run(['convert', '-size', '200x200', 'gradient:#ff7ac8-#7c4dff', os.path.join(casa, 'capa.png')])
+fotos = os.path.join(casa, 'Imagens'); os.makedirs(fotos, exist_ok=True)
+for i, c in enumerate(('#2b6cb0-#f6ad55', '#38a169-#f6e05e')):
+    subprocess.run(['convert', '-size', '640x420', 'gradient:' + c, os.path.join(fotos, 'foto%d.jpg' % i)])
+# o papel de parede com riscas e letras, para se ver a refração do vidro
+subprocess.run(['convert', '-size', '1920x1080', 'plasma:#ff9a3c-#3a2a8a', '-blur', '0x3',
+                '(', '-size', '1920x1080', 'pattern:verticalsaw', '-negate', '-alpha', 'set', '-channel', 'A', '-evaluate', 'set', '18%', ')',
+                '-composite', '-fill', 'white', '-pointsize', '46', '-annotate', '+60+120', 'CarinaeOS · vidro líquido · CarinaeOS · vidro líquido',
+                os.path.join(casa, 'papel.jpg')])
 agora = int(time.time() * 1000)
-json.dump({'lista': [
-    {'id': 'relogio-a', 'tipo': 'relogio', 'ecra': 'HDMI-1', 'x': 900, 'y': 70},
-    {'id': 'musica-a', 'tipo': 'musica', 'ecra': 'HDMI-1', 'x': 880, 'y': 270},
-    {'id': 'pc-a', 'tipo': 'pc', 'ecra': 'HDMI-1', 'x': 940, 'y': 430},
-    {'id': 'notas-a', 'tipo': 'notas', 'ecra': 'DESLIGADO-9', 'x': 40, 'y': 420}],
-    'cidade': {'nome': 'Lisboa', 'pais': 'Portugal', 'lat': 38.72, 'lon': -9.14},
-    'tempo': {'quando': agora, 'lat': 38.72, 'lon': -9.14, 'temp': 17, 'cod': 2, 'dia': True, 'max': 19, 'min': 11}},
-    open(os.path.join(cfg, 'widgets.json'), 'w'))
+L = [
+    {'id': 'relogio-a', 'tipo': 'relogio', 'ecra': 'HDMI-1', 'x': 40, 'y': 60},
+    {'id': 'analogico-a', 'tipo': 'analogico', 'ecra': 'HDMI-1', 'x': 400, 'y': 60},
+    {'id': 'calendario-a', 'tipo': 'calendario', 'ecra': 'HDMI-1', 'x': 620, 'y': 60},
+    {'id': 'musica-a', 'tipo': 'musica', 'ecra': 'HDMI-1', 'x': 40, 'y': 230},
+    {'id': 'pc-a', 'tipo': 'pc', 'ecra': 'HDMI-1', 'x': 950, 'y': 60},
+    {'id': 'rede-a', 'tipo': 'rede', 'ecra': 'HDMI-1', 'x': 1270, 'y': 60},
+    {'id': 'som-a', 'tipo': 'som', 'ecra': 'HDMI-1', 'x': 1590, 'y': 60},
+    {'id': 'casa-a', 'tipo': 'casa', 'ecra': 'HDMI-1', 'x': 420, 'y': 380,
+     'entidades': ['light.sala', 'switch.cafeteira', 'sensor.temp_sala', 'binary_sensor.porta', 'climate.casa', 'scene.cinema', 'person.leo', 'sensor.consumo']},
+    {'id': 'notas-a', 'tipo': 'notas', 'ecra': 'DESLIGADO-9', 'x': 40, 'y': 400},
+    {'id': 'tarefas-a', 'tipo': 'tarefas', 'ecra': 'HDMI-1', 'x': 800, 'y': 380, 'itens': [{'t': 'Comprar pão', 'f': False}, {'t': 'Ligar ao técnico', 'f': True}]},
+    {'id': 'temporizador-a', 'tipo': 'temporizador', 'ecra': 'HDMI-1', 'x': 1120, 'y': 380, 'minutos': 25},
+    {'id': 'contagem-a', 'tipo': 'contagem', 'ecra': 'HDMI-1', 'x': 1490, 'y': 250},
+    {'id': 'fotos-a', 'tipo': 'fotos', 'ecra': 'HDMI-1', 'x': 1120, 'y': 580},
+    {'id': 'pastas-a', 'tipo': 'pastas', 'ecra': 'HDMI-1', 'x': 40, 'y': 700},
+]
+json.dump({'lista': L, 'cidade': {'nome': 'Lisboa', 'pais': 'Portugal', 'lat': 38.72, 'lon': -9.14},
+           'tempo': {'quando': agora, 'lat': 38.72, 'lon': -9.14, 'temp': 17, 'cod': 2, 'dia': True, 'max': 19, 'min': 11}},
+          open(os.path.join(cfg, 'widgets.json'), 'w'))
 
 class Ajudante(QObject):
     def __init__(self):
@@ -66,14 +86,16 @@ class Jogador(QObject):
     def Raise(self): self.carregou.append('Raise')
 
 d = tempfile.mkdtemp()
-shutil.copy(os.path.join(pasta, 'Widgets.qml'), d); shutil.copy(os.path.join(pasta, 'VidroLiquido.qml'), d)
-subprocess.run(['convert', '-size', '1280x800', 'plasma:#ff9a3c-#3a2a8a', '-blur', '0x6', os.path.join(casa, 'papel.jpg')])
+for f in ('Widgets.qml', 'VidroLiquido.qml'):
+    shutil.copy(os.path.join(pasta, f), d)
+shutil.copytree(os.path.join(pasta, 'widgets'), os.path.join(d, 'widgets'))
 open(os.path.join(d, 'Main.qml'), 'w').write('''import QtQuick
 import QtQuick.Window
-Window { id: fundo; width: 1280; height: 800; visible: true; color: "#2b2347"
+Window { id: fundo; width: 1920; height: 1080; visible: true; color: "#2b2347"
     property var ecra: ({ name: "HDMI-1" }); property bool principal: true
     Image { id: imagem; anchors.fill: parent; source: "file://" + ajudante.casa + "/papel.jpg"; fillMode: Image.PreserveAspectCrop }
-    Widgets { id: widgets; objectName: "widgets"; anchors.fill: parent; z: 1; fundo: fundo; papel: imagem }
+    Widgets { id: widgets; objectName: "widgets"; anchors.fill: parent; z: 1; fundo: fundo; papel: imagem
+              ajudanteCasa: "''' + os.path.join(pasta, 'widgets-casa.py') + '''" }
 }''')
 app = QGuiApplication(sys.argv)
 aj = Ajudante(); jog = Jogador()
@@ -95,62 +117,68 @@ def esperar(s):
         app.processEvents(); time.sleep(0.02)
 def tirar(nome):
     esperar(0.8)
-    img = w.grabWindow(); b = QBuffer(); b.open(QIODevice.WriteOnly); img.save(b, 'JPG', 85)
+    img = w.grabWindow(); b = QBuffer(); b.open(QIODevice.WriteOnly); img.save(b, 'JPG', 82)
     s = base64.b64encode(bytes(b.data())).decode()
     print('@foto %s' % nome)
     for k in range(0, len(s), 3000): print(s[k:k + 3000])
     print('@fim', flush=True)
+def clicar(x, y):
+    QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, QPoint(int(x), int(y))); esperar(0.2)
 v = lambda x: x.toVariant() if hasattr(x, 'toVariant') else x
 conf = lambda: json.load(open(os.path.join(cfg, 'widgets.json')))
+reg = os.environ.get('HA_REG', '/tmp/ha.txt')
+haLog = lambda: open(reg).read() if os.path.exists(reg) else ''
 
-esperar(4)          # o estado do PC precisa de duas leituras
+esperar(5)
 meus = v(wg.property('meus'))
-ok(len(meus) == 4, '4 widgets neste ecrã (a nota de um ecrã desligado veio para o principal): %d' % len(meus))
+ok(len(meus) == len(L), '%d widgets neste ecrã (a nota de um ecrã desligado veio para o principal)' % len(meus))
 ok(v(wg.property('leitor')) is not None, 'encontrou o leitor que está a tocar')
-ok(any('df -Pk' in c for c in aj.cmds), 'estado do PC: lê o disco')
+ok('GET /api/states' in haLog(), 'Casa: perguntou ao Home Assistant')
 ok(not any('curl' in c for c in aj.cmds), 'tempo guardado há pouco: não foi à internet')
-tirar('widgets')
-# tocar/pausa
-QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, QPoint(880 + 16 + 100 + 14 + 32 + 10 + 20, 270 + 66 + 30))
-esperar(0.3)
-print('   botões carregados:', jog.carregou)
+tirar('escuro')
+# Casa: carregar na cafeteira (2.º azulejo)
+cx, cy = 420 + 16, 380 + 16 + 26 + 10
+clicar(cx + 158 + 70, cy + 32); esperar(1.5)
+ok('POST /api/services/switch/toggle {"entity_id": "switch.cafeteira"}' in haLog(), 'Casa: ligar a cafeteira chegou ao Home Assistant')
+# Casa: + no aquecimento (5.º azulejo: linha 2, coluna 0) → set_temperature 22.5
+clicar(cx + 150 - 4 - 20, cy + 2 * 72 + 32 - 13); esperar(1.5)
+ok('climate/set_temperature' in haLog() and '22.5' in haLog(), 'Casa: + no aquecimento pede 22,5°')
+# tarefas: marcar a primeira
+clicar(800 + 16 + 9, 380 + 16 + 28 + 12); esperar(0.6)
+it = [x for x in conf()['lista'] if x['id'] == 'tarefas-a'][0]['itens']
+ok(it[0]['f'] is True, 'tarefas: marcada "%s"' % it[0]['t'])
 # notas: escrever
-QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, QPoint(40 + 60, 420 + 80))
-esperar(0.2)
-from PySide6.QtGui import QKeyEvent
-from PySide6.QtCore import QEvent
+clicar(40 + 80, 400 + 80)
 for ch in 'Comprar pão e leite':
     for t in (QEvent.KeyPress, QEvent.KeyRelease):
         QGuiApplication.sendEvent(w, QKeyEvent(t, 0, Qt.NoModifier, ch))
     esperar(0.01)
 esperar(1.2)
 fn = os.path.join(cfg, 'widgets', 'notas-notas-a.txt')
-ok(os.path.exists(fn) and open(fn).read() == 'Comprar pão e leite', 'a nota ficou guardada: %r' % (open(fn).read() if os.path.exists(fn) else None))
-# mover um widget com o rato (o relógio)
-QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(950, 120)); esperar(0.05)
+ok(os.path.exists(fn) and open(fn).read() == 'Comprar pão e leite', 'a nota ficou guardada')
+clicar(1900, 1000)          # largar o teclado (clicar fora)
+# mover o relógio com o rato
+QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(100, 120)); esperar(0.05)
 for k in range(1, 21):
-    QTest.mouseMove(w, QPoint(950 - k * 20, 120 + k * 5)); esperar(0.02)
-QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(550, 220)); esperar(0.5)
+    QTest.mouseMove(w, QPoint(100 + k * 3, 120 + k * 2)); esperar(0.02)
+QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(160, 160)); esperar(0.5)
 r = [x for x in conf()['lista'] if x['id'] == 'relogio-a'][0]
-ok(abs(r['x'] - 500) <= 30 and abs(r['y'] - 170) <= 30, 'o relógio ficou onde se largou: %s,%s' % (r['x'], r['y']))
-# adicionar (como no menu do papel de parede) e remover
-wg.setProperty('ultimoClique', QPoint(300, 200))
+ok(abs(r['x'] - 100) <= 12 and abs(r['y'] - 100) <= 12, 'o relógio ficou onde se largou: %s,%s' % (r['x'], r['y']))
+# adicionar e remover
+wg.setProperty('ultimoClique', QPoint(900, 500))
 QMetaObject.invokeMethod(wg, 'escolher'); esperar(0.3)
 tirar('escolher')
 QMetaObject.invokeMethod(wg, 'adicionar', Q_ARG('QVariant', 'pc')); esperar(0.5)
-ok(len(conf()['lista']) == 5 and conf()['lista'][-1]['ecra'] == 'HDMI-1', 'adicionado um widget novo neste ecrã')
+ok(len(conf()['lista']) == len(L) + 1, 'adicionado um widget novo')
 novo = conf()['lista'][-1]['id']
 QMetaObject.invokeMethod(wg, 'remover', Q_ARG('QVariant', novo)); esperar(0.5)
-ok(len(conf()['lista']) == 4, 'removido')
-QMetaObject.invokeMethod(wg, 'remover', Q_ARG('QVariant', 'notas-a')); esperar(0.5)
-ok(not os.path.exists(fn), 'remover a nota apaga o texto dela')
-print('   comandos rm:', [c for c in aj.cmds if 'rm ' in c], os.path.exists(fn) and open(fn).read())
-tirar('depois')
-# a aparência de vidro líquido
-QMetaObject.invokeMethod(wg, 'mudarAparencia', Q_ARG('QVariant', 'liquido')); esperar(1.5)
+ok(len(conf()['lista']) == len(L), 'removido')
+# vidro líquido
+QMetaObject.invokeMethod(wg, 'mudarAparencia', Q_ARG('QVariant', 'liquido')); esperar(2)
 ok(conf().get('aparencia') == 'liquido' and wg.property('liquido'), 'aparência: vidro líquido')
 tirar('liquido')
-wg.setProperty('ultimoClique', QPoint(640, 300)); QMetaObject.invokeMethod(wg, 'escolher'); esperar(0.3)
-tirar('liquido-escolher')
+# a nota removida apaga o texto
+QMetaObject.invokeMethod(wg, 'remover', Q_ARG('QVariant', 'notas-a')); esperar(1.2)
+ok(not os.path.exists(fn), 'remover a nota apaga o texto dela')
 print('falhas:', falhas)
 sys.exit(1 if falhas else 0)
