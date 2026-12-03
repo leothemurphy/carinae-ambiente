@@ -81,9 +81,14 @@ def passos():
 
     def captura(nome):
         c = os.path.join(CAPT, 'carinae-%s.png' % nome)
-        janela.grabWindow().save(c)
+        img = janela.grabWindow()
+        img.save(c)
+        p = c[:-4] + '.jpg'
+        img.scaledToWidth(1100, Qt.SmoothTransformation).save(p, 'JPG', 82)
+        dados = base64.b64encode(open(p, 'rb').read()).decode()
         print('@foto %s' % nome)
-        print(base64.b64encode(open(c, 'rb').read()).decode())
+        for k in range(0, len(dados), 6000):
+            print('@b ' + dados[k:k + 6000])
         print('@fim', flush=True)
 
     def escolher(nome):
