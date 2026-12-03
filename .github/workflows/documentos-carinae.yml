@@ -23,8 +23,9 @@ jobs:
             qml6-module-qtquick-templates qml6-module-qtqml-models qml6-module-qtqml-workerscript qml6-module-qtcore \
             qml6-module-qtquick-effects qml6-module-qtquick-pdf qml6-module-qtmultimedia qml6-module-qtquick-shapes \
             qt6-svg-plugins fonts-inter python3-dbus python3-gi dbus libglib2.0-bin ffmpeg >/dev/null
-          python3 ferramentas/documentos-novo/fazer-carinae.py dados/usr/local/share/carinaeos/arquivos/Finder.qml /tmp/Carinae.qml
-          cmp /tmp/Carinae.qml dados/usr/local/share/carinaeos/arquivos/Carinae.qml || { echo "o Carinae.qml não foi refeito"; exit 1; }
+          mkdir -p /tmp/feito
+          python3 ferramentas/documentos-novo/fazer-carinae.py dados/usr/local/share/carinaeos/arquivos/Finder.qml /tmp/feito
+          for f in Painel.qml Carinae.qml; do cmp /tmp/feito/$f dados/usr/local/share/carinaeos/arquivos/$f || { echo "o $f não foi refeito"; exit 1; }; done
           cp -a dados/usr/local/share/carinaeos /usr/local/share/
       - name: Aspeto Carinae — abrir, ver ao lado, dois painéis
         run: |
@@ -33,7 +34,7 @@ jobs:
           timeout 90 python3 ferramentas/testes/testar-carinae.py /usr/local/share/carinaeos/arquivos/arquivos.py capturas 2> erros.txt > saida.txt || r=1
           grep -v "^[A-Za-z0-9+/=]\{200,\}$" saida.txt
           echo "== erros"; grep -v "^$" erros.txt | grep -v "qt.qpa\|propagateSizeHints" | head -60
-          if grep -E "(Carinae|VerPdf|VerVideo).qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot|Unable)" erros.txt; then echo "FALHA: erros no QML"; r=1; fi
+          if grep -E "(Carinae|Painel|VerPdf|VerVideo).qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot|Unable)" erros.txt; then echo "FALHA: erros no QML"; r=1; fi
           grep -q "Carinae.qml não carregou" erros.txt && { echo "FALHA: o Carinae.qml não carregou"; r=1; }
           exit $r
       - name: Finder (o de antes) continua a abrir

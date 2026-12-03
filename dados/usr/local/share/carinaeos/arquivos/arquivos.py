@@ -2485,7 +2485,8 @@ class Arquivos(QObject):
         if not (0 <= indice < len(self._itens)) or not novo.strip():
             return
         item = self._itens[indice]
-        destino = os.path.join(self._caminho, novo.strip())
+        # na pasta onde o item está (na Galeria e na pesquisa os itens vêm de pastas diferentes)
+        destino = os.path.join(os.path.dirname(item['caminho'].rstrip('/')), novo.strip())
         if os.path.exists(destino):
             self.aviso.emit("Já existe um item com esse nome")
             return
@@ -3858,7 +3859,7 @@ def main():
 
     qml = os.path.join(AQUI, 'Finder.qml')
     novo = os.path.join(AQUI, 'Carinae.qml')
-    if ESTILO == 'carinae' and os.path.isfile(novo):
+    if ESTILO == 'carinae' and os.path.isfile(novo) and not ESCOLHER:
         motor.load(novo)
         if not motor.rootObjects():
             print('Carinae.qml não carregou; a usar o Finder.qml', file=sys.stderr)

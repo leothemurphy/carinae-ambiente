@@ -1,18 +1,20 @@
 #!/usr/bin/python3
-"""CarinaeOS — Documentos, aspeto "carinae" (de teste): faz o Carinae.qml a partir do Finder.qml.
-O Finder.qml não muda: todas as funções dele (arrastar, menus, atalhos, etiquetas, cofre, rede…) ficam,
-e por cima vêm:
-  - cores do CarinaeOS (violeta), barra lateral numa coluna (as pastas, os discos com o espaço, a rede
-    com ligada/desligada, as etiquetas);
-  - o caminho em pílulas no cimo (largar ficheiros numa pílula manda-os para lá);
-  - as abas sempre à vista;
-  - um clique num ficheiro mostra-o na metade da direita: PDF para ler (VerPdf.qml), foto, vídeo a tocar
-    (VerVideo.qml), texto; por baixo, o Passaporte (de onde veio, datas);
-  - dois painéis lado a lado, como num programa de FTP (arrastar de um para o outro, Copiar →, Mover →).
-Uso: fazer-carinae.py Finder.qml Carinae.qml"""
+"""CarinaeOS — Documentos, aspeto "carinae" (de teste). Faz, a partir do Finder.qml (que não muda):
+  Painel.qml  — um Documentos inteiro (barra lateral, barra de cima, abas, caminho, vistas, menus, diálogos)
+                que trabalha com o objeto "arq" que lhe derem. Tem TODAS as funções do Finder.qml.
+  Carinae.qml — a janela: um painel, ou dois painéis iguais lado a lado (como dois Documentos abertos na
+                mesma janela), com «Copiar →» / «← Copiar» ao meio. É o janela.qml desta pasta.
+Por cima do Finder vêm: cores neutras (o violeta só no que está escolhido), barra lateral numa coluna (as
+suas pastas, discos com o espaço, rede com ligada/desligada, etiquetas), o caminho em pílulas que se pode
+escrever (um clique), abas como num navegador, «Mover para ›» e «Copiar para ›» no botão direito, e um
+clique num ficheiro mostra-o na metade da direita (PDF, foto, vídeo, texto) com o Passaporte por baixo.
+Uso: fazer-carinae.py Finder.qml <pasta-de-saída>"""
+import os
+import re
 import sys
 
-ORIGEM, DESTINO = sys.argv[1], sys.argv[2]
+ORIGEM, SAIDA = sys.argv[1], sys.argv[2]
+AQUI = os.path.dirname(os.path.abspath(__file__))
 s = open(ORIGEM, encoding='utf-8').read()
 
 
@@ -20,81 +22,69 @@ def troca(a, b, n=1):
     global s
     c = s.count(a)
     if c != n:
-        sys.exit('fazer-carinae: esperava %d de %r, há %d' % (n, a[:70], c))
+        sys.exit('fazer-carinae: esperava %d de %r, há %d' % (n, a[:80], c))
     s = s.replace(a, b)
 
 
 def entre(inicio, fim, novo):
-    """Troca o bloco que começa em `inicio` e acaba em `fim` (inclusive)."""
     global s
     a = s.index(inicio)
     b = s.index(fim, a) + len(fim)
     s = s[:a] + novo + s[b:]
 
 
-# ---- 1. cores do CarinaeOS --------------------------------------------------------------------------
+# ======================================================================================================
+# A. o aspeto (ainda com "arquivos" e "janela" como no Finder)
+# ======================================================================================================
+
+# ---- cores: neutras; o violeta só no que está escolhido e no botão principal --------------------------
 entre('    QtObject {\n        id: t\n', '        readonly property string letra: "Inter"\n    }', '''    QtObject {
         id: t
         readonly property bool e: arquivos.escuro
-        readonly property color fundo: e ? Tema.c("#17151f") : Tema.c("#fbfaff")
-        readonly property color barra: e ? Tema.c("#1d1a28") : Tema.c("#ffffff")
+        readonly property color fundo: e ? Tema.c("#1e1e20") : Tema.c("#ffffff")
+        readonly property color barra: e ? Tema.c("#262628") : Tema.c("#f7f7f8")
         readonly property color mica: barra
-        readonly property color lateral: e ? Tema.c("#1d1a28") : Tema.c("#ffffff")
-        readonly property color linhaLateral: e ? Tema.c("#2e2940") : Tema.c("#eae5f4")
-        readonly property color painel: e ? Tema.c("#221e30") : Tema.c("#f7f5fc")
-        readonly property color linha: e ? Tema.c("#2e2940") : Tema.c("#ece8f5")
-        readonly property color moldura: e ? Tema.c("#3a3350") : Tema.rgba(0.17, 0.1, 0.35, 0.22)
-        readonly property color texto: e ? Tema.c("#ece8f7") : Tema.c("#1e1a2e")
-        readonly property color texto2: e ? Tema.c("#c8c2dc") : Tema.c("#4a4460")
-        readonly property color texto3: e ? Tema.c("#9a93b3") : Tema.c("#6b6582")
-        readonly property color hover: e ? Tema.rgba(0.61, 0.48, 1, 0.10) : Tema.rgba(0.43, 0.29, 0.88, 0.07)
-        readonly property color carregado: e ? Tema.rgba(0.61, 0.48, 1, 0.18) : Tema.rgba(0.43, 0.29, 0.88, 0.14)
+        readonly property color lateral: e ? Tema.c("#232325") : Tema.c("#f2f2f4")
+        readonly property color linhaLateral: e ? Tema.c("#363639") : Tema.c("#e2e2e6")
+        readonly property color painel: e ? Tema.c("#2b2b2e") : Tema.c("#e9e9ed")
+        readonly property color linha: e ? Tema.c("#363639") : Tema.c("#e6e6e9")
+        readonly property color moldura: e ? Tema.c("#48484c") : Tema.rgba(0, 0, 0, 0.16)
+        readonly property color texto: e ? Tema.c("#f2f2f5") : Tema.c("#1d1d1f")
+        readonly property color texto2: e ? Tema.c("#d1d1d6") : Tema.c("#3c3c43")
+        readonly property color texto3: e ? Tema.c("#98989d") : Tema.c("#7c7c82")
+        readonly property color hover: e ? Tema.rgba(1, 1, 1, 0.07) : Tema.rgba(0, 0, 0, 0.05)
+        readonly property color carregado: e ? Tema.rgba(1, 1, 1, 0.12) : Tema.rgba(0, 0, 0, 0.09)
         readonly property color acento: e ? Tema.c("#9b7bff") : Tema.c("#6d4ae0")
         readonly property color acentoTexto: Tema.c("#ffffff")
         readonly property color acentoAnel: e ? Tema.rgba(0.61, 0.48, 1, 0.6) : Tema.rgba(0.43, 0.29, 0.88, 0.5)
         readonly property color selecao: e ? Tema.rgba(0.61, 0.48, 1, 0.24) : Tema.rgba(0.43, 0.29, 0.88, 0.12)
         readonly property color selecaoHover: e ? Tema.rgba(0.61, 0.48, 1, 0.32) : Tema.rgba(0.43, 0.29, 0.88, 0.18)
-        readonly property color selInativa: e ? Tema.c("#3a3350") : Tema.c("#e3ddf3")
-        readonly property color selIcone: e ? Tema.rgba(0.61, 0.48, 1, 0.16) : Tema.rgba(0.43, 0.29, 0.88, 0.10)
-        readonly property color navSel: e ? Tema.rgba(0.61, 0.48, 1, 0.20) : Tema.c("#eee8fd")
-        readonly property color faixa: e ? Tema.rgba(1, 1, 1, 0.03) : Tema.c("#f8f6fd")
-        readonly property color segFundo: e ? Tema.c("#2a2538") : Tema.c("#efebf8")
-        readonly property color segAtivo: e ? Tema.c("#3a3350") : Tema.c("#ffffff")
-        readonly property color abas: e ? Tema.c("#1a1724") : Tema.c("#f4f1fb")
-        readonly property color abaAtiva: e ? Tema.c("#2a2538") : Tema.c("#ffffff")
-        readonly property color campo: e ? Tema.c("#2a2538") : Tema.c("#f1edfb")
-        readonly property color campoBorda: e ? Tema.rgba(1, 1, 1, 0.08) : Tema.rgba(0.43, 0.29, 0.88, 0.10)
-        readonly property color menu: e ? Tema.c("#221e30") : Tema.c("#ffffff")
-        readonly property color menuBorda: e ? Tema.c("#3a3350") : Tema.c("#e1dbf0")
+        readonly property color selInativa: e ? Tema.c("#3c3c40") : Tema.c("#dedee3")
+        readonly property color selIcone: e ? Tema.rgba(1, 1, 1, 0.12) : Tema.rgba(0, 0, 0, 0.07)
+        readonly property color navSel: e ? Tema.rgba(0.61, 0.48, 1, 0.18) : Tema.rgba(0.43, 0.29, 0.88, 0.10)
+        readonly property color faixa: e ? Tema.rgba(1, 1, 1, 0.03) : Tema.c("#f7f7f8")
+        readonly property color segFundo: e ? Tema.c("#333336") : Tema.c("#e8e8ec")
+        readonly property color segAtivo: e ? Tema.c("#4a4a4e") : Tema.c("#ffffff")
+        readonly property color abas: e ? Tema.c("#1b1b1d") : Tema.c("#ececef")
+        readonly property color abaAtiva: e ? Tema.c("#2c2c2f") : Tema.c("#ffffff")
+        readonly property color campo: e ? Tema.c("#333336") : Tema.c("#ebebef")
+        readonly property color campoBorda: e ? Tema.rgba(1, 1, 1, 0.08) : Tema.rgba(0, 0, 0, 0.06)
+        readonly property color menu: e ? Tema.c("#2a2a2d") : Tema.c("#ffffff")
+        readonly property color menuBorda: e ? Tema.c("#45454a") : Tema.c("#d9d9de")
         readonly property color perigo: Tema.c("#e5484d")
         readonly property color verde: Tema.c("#1f9d55")
         readonly property string letra: "Inter"
     }''')
 
-# ---- 2. estado novo: dois painéis, ver ao lado ------------------------------------------------------
+# ---- estado novo: ver o ficheiro ao lado ---------------------------------------------------------------
 troca('''    property int larguraNav: 210
-''', '''    property int larguraNav: 236
-    // ---- aspeto Carinae: dois painéis (estilo FTP) e ver o ficheiro na metade da direita ----------------
-    property bool duplo: false
-    property var b: null                       // o segundo painel: outro "arquivos", criado ao ligar
-    property string lado: "A"                  // o painel onde se clicou por último
-    property bool verAoClicar: true            // um clique num ficheiro mostra-o à direita
-    property bool verFechado: false            // fechado à mão: volta no próximo clique num ficheiro
-    property int ancoraB: -1
-    // o ficheiro que se vê à direita: aparece um pouco depois do clique (para o duplo clique não mudar de alvo)
+''', '''    property int larguraNav: 220
+    // ---- aspeto Carinae: um clique num ficheiro mostra-o na metade da direita --------------------------
+    property bool verAoClicar: true
+    property bool verFechado: false            // fechado no ×: volta no próximo clique num ficheiro
     property var selVer: null
     Timer { id: relogioVer; interval: 420; onTriggered: janela.selVer = janela.selecionado }
-    readonly property var itemVer: (!duplo && verAoClicar && !verFechado && emPasta && selVer && !selVer.pasta) ? selVer : null
-    function ligarDuplo(on) {
-        if (on && !b) b = paineis.criar(arquivos.pagina === "" ? arquivos.caminho : arquivos.casa);
-        duplo = on;
-        lado = "A";
-    }
-    // a barra lateral manda para o painel ativo
-    function irPara(c) {
-        if (duplo && lado === "B" && b && c && !c.startsWith("carinae:")) b.entrar(c);
-        else arquivos.entrar(c);
-    }
+    readonly property var itemVer: (verAoClicar && !verFechado && emPasta && selVer && !selVer.pasta && modoEscolher === "") ? selVer : null
     function urlFicheiro(c) { return "file://" + c.split("/").map(encodeURIComponent).join("/") }
     function tipoVer(nome) {
         const n = (nome || "").toLowerCase();
@@ -104,6 +94,18 @@ troca('''    property int larguraNav: 210
         if (/\\.(txt|md|markdown|log|conf|cfg|ini|json|ya?ml|xml|csv|tsv|py|sh|bash|js|ts|qml|c|h|cpp|hpp|rs|go|java|html?|css|desktop|service|toml|gcode|srt)$/.test(n)) return "texto";
         return "";
     }
+    // os sítios para «Mover para ›» e «Copiar para ›»: as suas pastas, as afixadas e os discos
+    readonly property var destinos: {
+        const r = [], nav = arquivos.navLeve;
+        for (let i = 0; i < nav.length; i++) {
+            const m = nav[i];
+            if (!m.caminho || m.caminho.startsWith("carinae:") || m.etiqueta || m.cofre || m.icone === "win:lixeira") continue;
+            if (m.caminho === arquivos.caminho) continue;
+            r.push({ nome: m.nome, caminho: m.caminho });
+        }
+        return r;
+    }
+    readonly property bool emItens: arquivos.pagina === "" || arquivos.pagina === "galeria" || arquivos.pagina === "pesquisa"
 ''')
 troca('''    property bool lateralVisivel: true
 ''', '''    property bool lateralVisivel: true
@@ -115,7 +117,7 @@ troca('''    property bool lateralVisivel: true
     onItemVerChanged: if (itemVer && arquivos.selecao.length === 1) arquivos.detalhes(arquivos.selecao[0])
 ''')
 
-# a barra lateral: As suas pastas | Discos | Rede | Etiquetas (numa só coluna)
+# ---- barra lateral: As suas pastas | Discos | Rede | Etiquetas -------------------------------------------
 troca('''            else if (m.grupo) loc.push(m);
             else fav.push(m);
         }
@@ -131,12 +133,10 @@ troca('''        secao("fav", "Favoritos", fav);
         secao("loc", "DISCOS", loc);
         secao("rede", "REDE", rede);
         secao("etq", "ETIQUETAS", etq);''')
-
-# ---- 3. a linha da barra lateral: escolhida a violeta cheio, discos em cartão, rede com sinal ----------
 troca('''        width: ListView.view.width
         height: titulo ? (index === 0 ? 26 : 34) : comBarra ? 38 : 28
 ''', '''        width: ListView.view.width
-        height: titulo ? (index === 0 ? 28 : 40) : comBarra ? 46 : 34
+        height: titulo ? (index === 0 ? 28 : 38) : comBarra ? 42 : 32
 ''')
 troca('''            Text {
                 x: 18; anchors.bottom: parent.bottom; anchors.bottomMargin: 6
@@ -145,24 +145,17 @@ troca('''            Text {
             }''', '''            Text {
                 x: 18; anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                 text: ln.modelData.cabecalho || ""
-                color: t.texto3; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 0.8
+                color: t.texto3; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.6
             }''')
-troca('''            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: 1; anchors.bottomMargin: 1
-            radius: 6
-            color: ln.atual || largarNav.containsDrag ? t.navSel : rln.containsMouse ? t.hover : "transparent"
-            border.width: largarNav.containsDrag ? 2 : 0; border.color: t.acento''', '''            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: ln.comBarra ? 3 : 1; anchors.bottomMargin: ln.comBarra ? 3 : 1
-            radius: 10
-            color: ln.atual ? t.acento : largarNav.containsDrag ? t.navSel : rln.containsMouse ? t.hover : ln.comBarra ? t.painel : "transparent"
-            border.width: largarNav.containsDrag ? 2 : 0; border.color: t.acento''')
-troca('''            nome: janela.glifo(ln.modelData); lado: 17
-            cor: t.acento''', '''            nome: janela.glifo(ln.modelData); lado: 17
-            cor: ln.atual ? t.acentoTexto : t.acento''')
+troca('''            radius: 6
+            color: ln.atual || largarNav.containsDrag ? t.navSel : rln.containsMouse ? t.hover : "transparent"''', '''            radius: 8
+            color: ln.atual || largarNav.containsDrag ? t.navSel : rln.containsMouse ? t.hover : "transparent"''')
 troca('''            text: ln.modelData.nome || ""
             color: ln.modelData.rede && !ln.modelData.ligado ? t.texto3 : t.texto
             font.pixelSize: 13
             elide: Text.ElideRight
         }''', '''            text: ln.modelData.nome || ""
-            color: ln.atual ? t.acentoTexto : ln.modelData.rede && !ln.modelData.ligado ? t.texto3 : t.texto
+            color: ln.modelData.rede && !ln.modelData.ligado ? t.texto3 : t.texto
             font.pixelSize: 13; font.weight: ln.atual ? Font.DemiBold : Font.Normal
             elide: Text.ElideRight
         }
@@ -174,16 +167,14 @@ troca('''            text: ln.modelData.nome || ""
             width: 7; height: 7; radius: 3.5
             color: ln.modelData.ligado ? t.verde : t.texto3
         }''')
-troca('''                else if (m.rede && !m.ligado) arquivos.ligarRede(m.redeIndice);
-                else if (m.caminho) arquivos.entrar(m.caminho);''', '''                else if (m.rede && !m.ligado) arquivos.ligarRede(m.redeIndice);
-                else if (m.caminho) janela.irPara(m.caminho);''')
 
-# ---- 4. o caminho em pílulas no cimo (em vez do nome da pasta) --------------------------------------
+# ---- o caminho em pílulas: um clique no caminho (ou na pílula da pasta atual) deixa escrever o endereço --
 entre('''                    // o nome da pasta (duplo clique: ir para outra pasta)
                     Text {
                         id: tituloPasta''', '''                            onDoubleClicked: endereco.editar()
                         }
-                    }''', '''                    // o caminho em pílulas: clicar vai para lá, largar ficheiros numa pílula manda-os para lá
+                    }''', '''                    // o caminho em pílulas: clicar numa pílula vai para lá; clicar na da pasta atual ou no espaço
+                    // livre deixa escrever o endereço; largar ficheiros numa pílula manda-os para lá
                     Item {
                         id: tituloPasta
                         Layout.fillWidth: true
@@ -192,74 +183,83 @@ entre('''                    // o nome da pasta (duplo clique: ir para outra pas
                         clip: true
                         readonly property var todas: arquivos.migalhas
                         readonly property var vistas: todas.length > 4 ? todas.slice(todas.length - 4) : todas
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width; height: 32; radius: 9
+                            color: t.campo
+                            border.width: 0.5; border.color: t.campoBorda
+                        }
                         MouseArea {
                             anchors.fill: parent
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onPressed: (r) => { if (r.button === Qt.RightButton) menuCaminho.popup(); else janela.startSystemMove() }
-                            onDoubleClicked: endereco.editar()
+                            cursorShape: Qt.IBeamCursor
+                            property real px: 0
+                            onPressed: (r) => { px = r.x; if (r.button === Qt.RightButton) menuCaminho.popup() }
+                            onPositionChanged: (r) => { if (pressed && Math.abs(r.x - px) > 6) janela.startSystemMove() }
+                            onClicked: (r) => { if (r.button === Qt.LeftButton) endereco.editar() }
                         }
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(parent.width, linhaPilulas.implicitWidth + 8); height: 32; radius: 16
-                            color: t.campo
-                            Row {
-                                id: linhaPilulas
-                                x: 4; anchors.verticalCenter: parent.verticalCenter
-                                spacing: 2
-                                Text { visible: tituloPasta.todas.length > 4; anchors.verticalCenter: parent.verticalCenter
-                                       text: "…"; color: t.texto3; font.pixelSize: 13; leftPadding: 6; rightPadding: 4 }
-                                Repeater {
-                                    model: tituloPasta.vistas
-                                    delegate: Row {
-                                        required property var modelData
-                                        required property int index
-                                        readonly property bool ultima: index === tituloPasta.vistas.length - 1
-                                        spacing: 2
-                                        IcoF { visible: index > 0; anchors.verticalCenter: parent.verticalCenter; nome: "chevD"; lado: 10; cor: t.texto3; espessura: 2 }
-                                        Rectangle {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: Math.min(220, txtPil.implicitWidth + 22); height: 24; radius: 12
-                                            color: ultima ? t.acento : (largarPil.containsDrag || rPil.containsMouse) ? t.hover : "transparent"
-                                            border.width: largarPil.containsDrag ? 2 : 0; border.color: t.acento
-                                            Text { id: txtPil; anchors.centerIn: parent; width: Math.min(implicitWidth, 198)
-                                                   text: modelData.nome; elide: Text.ElideMiddle
-                                                   color: ultima ? t.acentoTexto : t.texto2; font.pixelSize: 13
-                                                   font.weight: ultima ? Font.DemiBold : Font.Medium }
-                                            MouseArea { id: rPil; anchors.fill: parent; hoverEnabled: true
-                                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                                        onClicked: (r) => { if (r.button === Qt.RightButton) menuCaminho.popup(); else arquivos.entrar(modelData.caminho) }
-                                                        onDoubleClicked: endereco.editar() }
-                                            DropArea {
-                                                id: largarPil
-                                                anchors.fill: parent
-                                                enabled: !!modelData.caminho && !modelData.caminho.startsWith("carinae:")
-                                                keys: ["text/uri-list"]
-                                                onDropped: (d) => { arquivos.largarPara(modelData.caminho, d.urls.map(u => u.toString()).join("\\n"), d.source !== null); d.acceptProposedAction() }
-                                            }
+                        Row {
+                            id: linhaPilulas
+                            x: 4; anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+                            Text { visible: tituloPasta.todas.length > 4; anchors.verticalCenter: parent.verticalCenter
+                                   text: "…"; color: t.texto3; font.pixelSize: 13; leftPadding: 6; rightPadding: 4 }
+                            Repeater {
+                                model: tituloPasta.vistas
+                                delegate: Row {
+                                    id: pil
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool ultima: index === tituloPasta.vistas.length - 1
+                                    spacing: 2
+                                    IcoF { visible: pil.index > 0; anchors.verticalCenter: parent.verticalCenter; nome: "chevD"; lado: 10; cor: t.texto3; espessura: 2 }
+                                    Rectangle {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.min(220, txtPil.implicitWidth + 20); height: 24; radius: 6
+                                        color: (largarPil.containsDrag || rPil.containsMouse) ? t.hover : pil.ultima ? t.abaAtiva : "transparent"
+                                        border.width: largarPil.containsDrag ? 2 : 0; border.color: t.acento
+                                        Text { id: txtPil; anchors.centerIn: parent; width: Math.min(implicitWidth, 198)
+                                               text: pil.modelData.nome; elide: Text.ElideMiddle
+                                               color: pil.ultima ? t.texto : t.texto2; font.pixelSize: 13
+                                               font.weight: pil.ultima ? Font.DemiBold : Font.Normal }
+                                        MouseArea { id: rPil; anchors.fill: parent; hoverEnabled: true
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                    onClicked: (r) => {
+                                                        if (r.button === Qt.RightButton) menuCaminho.popup();
+                                                        else if (pil.ultima) endereco.editar();
+                                                        else arquivos.entrar(pil.modelData.caminho);
+                                                    } }
+                                        DropArea {
+                                            id: largarPil
+                                            anchors.fill: parent
+                                            enabled: !!pil.modelData.caminho && !pil.modelData.caminho.startsWith("carinae:")
+                                            keys: ["text/uri-list"]
+                                            onDropped: (d) => { arquivos.largarPara(pil.modelData.caminho, d.urls.map(u => u.toString()).join("\\n"), d.source !== null); d.acceptProposedAction() }
                                         }
                                     }
                                 }
                             }
                         }
                     }''')
-troca('''                    Text {
-                        id: tituloPasta''', '''                    Text {
-                        id: tituloPastaAntigo''', 0)
-troca('''                        Layout.maximumWidth: Math.max(60, area.width - 840)''', '''                        Layout.maximumWidth: Math.max(60, area.width - 840)''', 0)
-# o espaço que sobrava a seguir ao nome: as pílulas já enchem a linha
 troca('''                    Item { Layout.fillWidth: true }
 
                     // as quatro vistas (Ícones, Lista, Colunas, Galeria)''', '''                    Item { width: 6 }
 
                     // as quatro vistas (Ícones, Lista, Colunas, Galeria)''')
-# a barra de cima fica mais leve (cortar, copiar, colar, mudar o nome, lixo e etiquetas estão no botão direito
-# e nos atalhos): sobra espaço para as pílulas do caminho
+# o campo do endereço fica por cima das pílulas (e não ao meio da barra)
+troca('''                    visible: editando
+                    anchors.centerIn: parent
+                    width: Math.min(560, parent.width - 120); height: 34''', '''                    visible: editando
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: tituloPasta.x + 10
+                    width: Math.max(280, tituloPasta.width); height: 32''')
+# a barra de cima mais leve: cortar/copiar/colar/nome/lixo/etiquetas estão no botão direito e nos atalhos
 entre('''                    BotaoIco { nomeIco: "cortar"; dica: "Cortar (Ctrl+X)"''', '''                               onClicado: menuEtqBarra.popup(botaoEtq, 0, botaoEtq.height + 4) }''', '''                    Item { width: 2 }''')
-# os dois botões novos: dois painéis e ver ao lado
-troca('''                    BotaoIco { id: botaoPontos; nomeIco: "acoes"; seta: true; dica: "Ações"''', '''                    BotaoIco { nomeIco: "doisPaineis"; marcado: janela.duplo; dica: "Dois painéis lado a lado (F6)"
-                               onClicado: janela.ligarDuplo(!janela.duplo) }
-                    BotaoIco { nomeIco: "olho"; marcado: janela.verAoClicar && !janela.duplo; ativo: !janela.duplo
+troca('''                    BotaoIco { id: botaoPontos; nomeIco: "acoes"; seta: true; dica: "Ações"''', '''                    BotaoIco { nomeIco: "doisPaineis"; marcado: janela.duplo; dica: janela.duplo ? "Um só painel (F6)" : "Dois painéis lado a lado (F6)"
+                               visible: janela.modoEscolher === ""; onClicado: janela.pedirDuplo() }
+                    BotaoIco { nomeIco: "olho"; marcado: janela.verAoClicar
                                dica: janela.verAoClicar ? "Ver o ficheiro ao clicar: ligado" : "Ver o ficheiro ao clicar: desligado"
+                               visible: janela.modoEscolher === ""
                                onClicado: { janela.verAoClicar = !janela.verAoClicar; janela.verFechado = false } }
                     BotaoIco { id: botaoPontos; nomeIco: "acoes"; seta: true; dica: "Ações"''')
 troca('''            "renomear": "M4.5 19.5h4l10.3-10.3a2 2 0 0 0 0-2.8l-1.2-1.2a2 2 0 0 0-2.8 0L4.5 15.5zM13.5 6.5l4 4"
@@ -268,45 +268,51 @@ troca('''            "renomear": "M4.5 19.5h4l10.3-10.3a2 2 0 0 0 0-2.8l-1.2-1.2
             "olho": "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
             "setaDir": "M5 12h14M13 6l6 6-6 6",
             "setaEsq": "M19 12H5M11 6l-6 6 6 6",
-            "atualizar": "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4",
-            "abrirFora": "M14 4.5h5.5V10M19.5 4.5L11 13M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10",
             "menos": "M5 12h14"
         })''')
-troca('''    Shortcut { sequence: "Ctrl+T"; onActivated: janela.novoSeparador("") }''', '''    Shortcut { sequence: "Ctrl+T"; onActivated: janela.novoSeparador("") }
-    Shortcut { sequence: "F6"; onActivated: janela.ligarDuplo(!janela.duplo) }''')
 
-# ---- 5. abas sempre à vista ---------------------------------------------------------------------------
+# ---- abas como num navegador: encostadas à esquerda, o nome da pasta e o × sempre à vista ----------------
 troca('''                Layout.preferredHeight: separadores.count > 1 ? 30 : 0
                 visible: separadores.count > 1''', '''                Layout.preferredHeight: 34
                 visible: janela.modoEscolher === ""''')
+troca('''                    anchors.left: parent.left; anchors.right: maisAba.left
+                    height: parent.height''', '''                    anchors.left: parent.left; anchors.right: parent.right; anchors.rightMargin: 34
+                    height: parent.height''')
+troca('''                            width: linhaSeparadores.width / Math.max(1, separadores.count)''', '''                            width: Math.min(210, linhaSeparadores.width / Math.max(1, separadores.count))''')
+troca('''                            Rectangle {   // o × aparece à esquerda debaixo do rato
+                                x: 6; anchors.verticalCenter: parent.verticalCenter
+                                width: 18; height: 18; radius: 4
+                                visible: ratoSep.containsMouse || ratoX.containsMouse''', '''                            Rectangle {   // o × à direita, sempre à vista
+                                x: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
+                                width: 18; height: 18; radius: 4
+                                visible: separadores.count > 1''')
+troca('''                            Row {
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, parent.width - 56)''', '''                            Rectangle { visible: sep.atual; anchors.top: parent.top; width: parent.width; height: 2; color: t.acento }
+                            Row {
+                                x: 12; anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, parent.width - 42)''')
+troca('''                                    width: Math.min(implicitWidth, linhaSeparadores.width / Math.max(1, separadores.count) - 76)''', '''                                    width: Math.min(implicitWidth, Math.min(210, linhaSeparadores.width / Math.max(1, separadores.count)) - 62)''')
+troca('''                    id: maisAba
+                    anchors.right: parent.right''', '''                    id: maisAba
+                    x: Math.min(parent.width - 30, separadores.count * Math.min(210, linhaSeparadores.width / Math.max(1, separadores.count)))''')
 
-# ---- 6. o conteúdo: painel A | painel B (dois painéis) | ver o ficheiro (metade da direita) ------------
+# ---- ver o ficheiro na metade da direita -----------------------------------------------------------------
 troca('''                    anchors.left: parent.left; anchors.right: painelDir.left
                     anchors.top: parent.top; anchors.bottom: parent.bottom
                     clip: true
 
-                    // páginas especiais''', '''                    anchors.left: parent.left; anchors.right: janela.duplo ? painelB.left : janela.itemVer ? painelVer.left : painelDir.left
+                    // páginas especiais''', '''                    anchors.left: parent.left; anchors.right: janela.itemVer ? painelVer.left : painelDir.left
                     anchors.top: parent.top; anchors.bottom: parent.bottom
                     clip: true
-                    // clicar aqui faz deste o painel ativo (a barra lateral manda para ele)
-                    PointHandler { acceptedButtons: Qt.AllButtons; onActiveChanged: if (active) janela.lado = "A" }
-                    Rectangle { z: 50; width: parent.width; height: 2; color: t.acento; visible: janela.duplo && janela.lado === "A" }
 
                     // páginas especiais''')
 troca('''                    width: janela.painelDetalhes ? 280 : 0
-                    visible: width > 0''', '''                    width: janela.painelDetalhes && !janela.itemVer && !janela.duplo ? 280 : 0
+                    visible: width > 0''', '''                    width: janela.painelDetalhes && !janela.itemVer ? 280 : 0
                     visible: width > 0''')
 troca('''                    PainelDetalhes { anchors.fill: parent; anchors.leftMargin: 1 }
                 }
             }''', '''                    PainelDetalhes { anchors.fill: parent; anchors.leftMargin: 1 }
-                }
-
-                // o segundo painel (dois painéis, como num programa de FTP)
-                PainelExtra {
-                    id: painelB
-                    anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
-                    width: janela.duplo ? Math.round(parent.width / 2) : 0
-                    visible: janela.duplo
                 }
 
                 // ver o ficheiro: a metade da direita (um clique num ficheiro)
@@ -317,7 +323,6 @@ troca('''                    PainelDetalhes { anchors.fill: parent; anchors.left
                     visible: !!janela.itemVer
                 }
             }''')
-# a barra de caminho de baixo deixa de ser precisa (o caminho está nas pílulas)
 troca('''            // ---- 4. barra de caminho -------------------------------------------------------------------
             Rectangle {
                 Layout.fillWidth: true
@@ -327,23 +332,126 @@ troca('''            // ---- 4. barra de caminho -------------------------------
                 visible: false
                 Layout.preferredHeight: 0''')
 
-# ---- 7. no menu de um ficheiro: mandar para o outro painel ------------------------------------------
+# ---- o menu de um ficheiro: Mover para ›, Copiar para ›, o outro painel; e mais opções na Galeria/pesquisa --
+troca('''        ItemMenuW { text: "Mudar o nome"; atalho: "F2"; visible: arquivos.pagina === ""; onTriggered: janela.renomearIndice = menuItem.indice }''',
+      '''        ItemMenuW { text: "Mudar o nome"; atalho: "F2"; visible: janela.emItens; onTriggered: janela.renomearIndice = menuItem.indice }''')
 troca('''        ItemMenuW { text: "Abrir num novo separador"; ico: "mais"; visible: menuItem.pasta; onTriggered: janela.novoSeparador(menuItem.it.caminho) }''',
-      '''        ItemMenuW { text: "Abrir num novo separador"; ico: "mais"; visible: menuItem.pasta; onTriggered: janela.novoSeparador(menuItem.it.caminho) }
-        ItemMenuW { text: "Abrir no outro painel"; visible: menuItem.pasta && arquivos.pagina === ""
-                    onTriggered: { if (!janela.duplo) janela.ligarDuplo(true); janela.b.entrar(menuItem.it.caminho) } }
-        ItemMenuW { text: "Copiar para o outro painel"; atalho: "→"; visible: janela.duplo && !!janela.b && arquivos.pagina === ""
-                    onTriggered: arquivos.enviarSelecaoPara(janela.b.caminho, false) }
-        ItemMenuW { text: "Mover para o outro painel"; visible: janela.duplo && !!janela.b && arquivos.pagina === ""
-                    onTriggered: arquivos.enviarSelecaoPara(janela.b.caminho, true) }''')
+      '''        MenuW {
+            title: "Mover para"
+            enabled: janela.emItens
+            ItemMenuW { text: "O outro painel"; visible: janela.duplo && !!janela.outro && janela.outro.pagina === ""
+                        onTriggered: arquivos.enviarSelecaoPara(janela.outro.caminho, true) }
+            Repeater {
+                model: janela.destinos
+                delegate: ItemMenuW { required property var modelData; text: modelData.nome
+                                      onTriggered: arquivos.enviarSelecaoPara(modelData.caminho, true) }
+            }
+        }
+        MenuW {
+            title: "Copiar para"
+            enabled: janela.emItens
+            ItemMenuW { text: "O outro painel"; visible: janela.duplo && !!janela.outro && janela.outro.pagina === ""
+                        onTriggered: arquivos.enviarSelecaoPara(janela.outro.caminho, false) }
+            Repeater {
+                model: janela.destinos
+                delegate: ItemMenuW { required property var modelData; text: modelData.nome
+                                      onTriggered: arquivos.enviarSelecaoPara(modelData.caminho, false) }
+            }
+        }
+        ItemMenuW { text: "Abrir num novo separador"; ico: "mais"; visible: menuItem.pasta; onTriggered: janela.novoSeparador(menuItem.it.caminho) }
+        ItemMenuW { text: "Abrir no outro painel"; visible: menuItem.pasta && janela.modoEscolher === ""; onTriggered: janela.abrirNoOutro(menuItem.it.caminho) }''')
+troca('''            title: "Etiquetar"
+            enabled: arquivos.pagina === ""''', '''            title: "Etiquetar"
+            enabled: janela.emItens''')
+troca('''ico: "cadeado"; visible: arquivos.pagina === ""
+                    onTriggered: arquivos.bloquear(menuItem.indice''', '''ico: "cadeado"; visible: janela.emItens
+                    onTriggered: arquivos.bloquear(menuItem.indice''')
 
-# ---- 8. os componentes novos (antes dos menus) -------------------------------------------------------
-NOVOS = open(__file__.replace('fazer-carinae.py', 'componentes.qml'), encoding='utf-8').read()
+# ---- os componentes novos (ver ao lado), antes dos menus ----------------------------------------------
 troca('''    // ======================================================================================================
-    // menus (ao estilo do Windows 11''', NOVOS + '''
+    // menus (ao estilo do Windows 11''', open(os.path.join(AQUI, 'componentes.qml'), encoding='utf-8').read() + '''
     // ======================================================================================================
     // menus (ao estilo do Windows 11''')
 
-troca('// CarinaeOS', '// CarinaeOS — Documentos, aspeto Carinae (feito pelo fazer-carinae.py a partir do Finder.qml)\n// CarinaeOS', 1) if s.startswith('// CarinaeOS') else None
-open(DESTINO, 'w', encoding='utf-8').write(s)
-print('Carinae.qml feito (%d linhas)' % s.count('\n'))
+# ======================================================================================================
+# B. de janela para painel: o mesmo Documentos, a trabalhar com o objeto "arq" que lhe derem
+# ======================================================================================================
+entre('''ApplicationWindow {
+    id: janela''', '''    onActiveChanged: if (active) arquivos.verificarPasta()
+''', '''Item {
+    id: janela
+    // ---- o painel: o "arq" (o motor, um objeto Arquivos) e a janela onde está --------------------------
+    property var arq: null
+    property var win: null
+    property var outro: null                   // o motor do outro painel (com dois painéis)
+    property bool duplo: false
+    property bool ativo: true                  // o painel onde se clicou por último (os atalhos são dele)
+    property bool mostrarBotoes: true          // os botões da janela (só no painel da direita)
+    property int semBorda: 0                   // a borda que não redimensiona a janela (a do meio)
+    signal pedirDuplo()
+    signal abrirNoOutro(string caminho)
+    signal ativado()
+    readonly property string modoEscolher: arquivos.escolher.modo || ""
+    readonly property bool maximizada: !!win && win.maximizada
+    readonly property bool active: !!win && win.active
+    function startSystemMove() { win.startSystemMove() }
+    function startSystemResize(b) { win.startSystemResize(b) }
+    function showNormal() { win.showNormal() }
+    function showMaximized() { win.showMaximized() }
+    function showMinimized() { win.showMinimized() }
+    function close() { win.close() }
+    // clicar em qualquer sítio deste painel faz dele o painel ativo
+    PointHandler { acceptedButtons: Qt.AllButtons; onActiveChanged: if (active) janela.ativado() }
+''')
+troca('''    font.family: t.letra
+    font.pixelSize: 13
+''', '')
+# o motor: "arquivos" passa a ser o "arq" deste painel
+s = re.sub(r'\barquivos\.', 'janela.arq.', s)
+s = s.replace('target: arquivos\n', 'target: janela.arq\n')
+for linha in s.split('\n'):
+    if re.search(r'\barquivos\b', linha) and not linha.lstrip().startswith('//') \
+            and 'arquivos-estilo' not in linha and 'Carinae Arquivos' not in linha and '"[documentos]' not in linha:
+        sys.exit('fazer-carinae: ainda há "arquivos": %r' % linha.strip())
+
+
+# os atalhos só no painel ativo
+def atalho(m):
+    bloco = m.group(0)
+    if re.search(r'\benabled:', bloco):
+        return re.sub(r'\benabled:\s*', 'enabled: janela.ativo && ', bloco, count=1)
+    return bloco.replace('Shortcut {', 'Shortcut { enabled: janela.ativo;', 1)
+
+
+s = re.sub(r'Shortcut \{[^{}]*\}', atalho, s)
+s = '\n'.join(l.replace('Shortcut {', 'Shortcut { enabled: janela.ativo;', 1)
+              if 'Shortcut {' in l and 'janela.ativo' not in l and 'enabled:' not in l else l for l in s.split('\n'))
+if any('Shortcut {' in l and 'janela.ativo' not in l for l in s.split('\n')):
+    sys.exit('fazer-carinae: um atalho ficou sem "janela.ativo"')
+troca('''    Shortcut { enabled: janela.ativo; sequence: "Ctrl+T"; onActivated: janela.novoSeparador("") }''', '''    Shortcut { enabled: janela.ativo; sequence: "Ctrl+T"; onActivated: janela.novoSeparador("") }
+    Shortcut { enabled: janela.ativo; sequence: "F6"; onActivated: janela.pedirDuplo() }''')
+# a moldura: cada painel é um cartão; com dois painéis, o ativo tem a borda violeta
+troca('''        radius: janela.maximizada ? 0 : 10
+        color: t.fundo
+        border.width: janela.maximizada ? 0 : 1
+        border.color: t.moldura''', '''        radius: janela.maximizada && !janela.duplo ? 0 : 10
+        color: t.fundo
+        border.width: janela.duplo && janela.ativo ? 2 : janela.maximizada ? 0 : 1
+        border.color: janela.duplo && janela.ativo ? t.acento : t.moldura''')
+troca('''            model: janela.maximizada ? [] : [''', '''            model: janela.maximizada ? [] : ([''')
+troca('''                { b: Qt.LeftEdge | Qt.BottomEdge, x: 0, y: -8, w: 8, h: 8, c: Qt.SizeBDiagCursor }
+            ]''', '''                { b: Qt.LeftEdge | Qt.BottomEdge, x: 0, y: -8, w: 8, h: 8, c: Qt.SizeBDiagCursor }
+            ]).filter(e => !(e.b & janela.semBorda))''')
+troca('''                    anchors.leftMargin: 10; anchors.rightMargin: botoesJanela.width + 16''', '''                    anchors.leftMargin: 10; anchors.rightMargin: (botoesJanela.visible ? botoesJanela.width : 0) + 16''')
+troca('''                Row {
+                    id: botoesJanela
+                    z: 20''', '''                Row {
+                    id: botoesJanela
+                    visible: janela.mostrarBotoes
+                    z: 20''')
+
+cab = ('// CarinaeOS — Documentos, aspeto Carinae: UM painel (um Documentos inteiro). Feito pelo\n'
+       '// ferramentas/documentos-novo/fazer-carinae.py a partir do Finder.qml: não editar à mão.\n')
+open(os.path.join(SAIDA, 'Painel.qml'), 'w', encoding='utf-8').write(cab + s)
+open(os.path.join(SAIDA, 'Carinae.qml'), 'w', encoding='utf-8').write(open(os.path.join(AQUI, 'janela.qml'), encoding='utf-8').read())
+print('Painel.qml (%d linhas) e Carinae.qml feitos' % s.count('\n'))

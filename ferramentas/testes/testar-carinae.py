@@ -95,8 +95,13 @@ def passos():
         arq.recarregar()
         arq.selecionar(nomes().index(nome), False)
 
+    def painel(nome):
+        from PySide6.QtCore import QObject
+        return janela.contentItem().findChild(QObject, nome)
+
     def prop(nome):
-        return janela.property(nome)
+        p = painel('painelA')
+        return p.property(nome) if p else 'sem painel'
 
     seq = []
 
@@ -117,7 +122,9 @@ def passos():
     depois(700, lambda: ok(prop('itemVer') is None, 'sem nada escolhido a vista fecha'))
     # dois painéis
     depois(200, lambda: QMetaObject.invokeMethod(janela, 'ligarDuplo', Q_ARG('QVariant', True)))
-    depois(1200, lambda: ok(prop('duplo') is True, 'dois painéis ligados'))
+    depois(1500, lambda: (ok(janela.property('duplo') is True, 'dois painéis ligados'),
+                          ok(painel('painelB') is not None, 'o segundo painel é um Documentos inteiro (Painel.qml)'),
+                          ok(painel('painelB') is not None and painel('painelB').property('ativo') is True, 'o painel novo fica ativo')))
     b = []
 
     def segundo():
