@@ -456,6 +456,7 @@ Item {
                     // as quatro vistas (Ícones, Lista, Colunas, Galeria)
                     Rectangle {
                         id: segmentos
+                        visible: !janela.duplo
                         Layout.preferredWidth: 4 * 32 + 6; Layout.preferredHeight: 28
                         radius: 7
                         color: t.segFundo
@@ -481,9 +482,9 @@ Item {
                         }
                     }
                     Item { width: 6 }
-                    BotaoIco { id: botaoOrdenar; nomeIco: "ordenar"; seta: true; dica: "Ordenar"; ativo: janela.emPasta
+                    BotaoIco { id: botaoOrdenar; visible: !janela.duplo; nomeIco: "ordenar"; seta: true; dica: "Ordenar"; ativo: janela.emPasta
                                onClicado: menuOrdenar.popup(botaoOrdenar, 0, botaoOrdenar.height + 4) }
-                    BotaoIco { id: botaoNovo; nomeIco: "novaPasta"; seta: true; dica: "Novo"; ativo: janela.emPasta && janela.arq.pagina === ""
+                    BotaoIco { id: botaoNovo; visible: !janela.duplo; nomeIco: "novaPasta"; seta: true; dica: "Novo"; ativo: janela.emPasta && janela.arq.pagina === ""
                                onClicado: menuNovo.popup(botaoNovo, 0, botaoNovo.height + 4) }
                     Item { width: 2 }
                     BotaoIco { nomeIco: "doisPaineis"; marcado: janela.duplo; dica: janela.duplo ? "Um só painel (F6)" : "Dois painéis lado a lado (F6)"
@@ -498,7 +499,7 @@ Item {
 
                     // pesquisa
                     Rectangle {
-                        Layout.preferredWidth: campoPesquisa.activeFocus || campoPesquisa.text ? Math.min(260, area.width * 0.26) : Math.min(180, area.width * 0.2)
+                        Layout.preferredWidth: campoPesquisa.activeFocus || campoPesquisa.text ? Math.min(260, area.width * 0.26) : janela.duplo ? 110 : Math.min(180, area.width * 0.2)
                         Layout.preferredHeight: 28
                         radius: 7
                         color: t.campo

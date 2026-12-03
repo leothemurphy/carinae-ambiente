@@ -281,6 +281,15 @@ troca('''            "renomear": "M4.5 19.5h4l10.3-10.3a2 2 0 0 0 0-2.8l-1.2-1.2
             "menos": "M5 12h14"
         })''')
 
+# com dois painéis cada barra de cima fica mais curta: as vistas, ordenar e novo estão no botão direito do fundo
+troca('''                        id: segmentos
+                        Layout.preferredWidth: 4 * 32 + 6; Layout.preferredHeight: 28''', '''                        id: segmentos
+                        visible: !janela.duplo
+                        Layout.preferredWidth: 4 * 32 + 6; Layout.preferredHeight: 28''')
+troca('''                    BotaoIco { id: botaoOrdenar; nomeIco: "ordenar"; seta: true; dica: "Ordenar"; ativo: janela.emPasta''', '''                    BotaoIco { id: botaoOrdenar; visible: !janela.duplo; nomeIco: "ordenar"; seta: true; dica: "Ordenar"; ativo: janela.emPasta''')
+troca('''                    BotaoIco { id: botaoNovo; nomeIco: "novaPasta"; seta: true; dica: "Novo"''', '''                    BotaoIco { id: botaoNovo; visible: !janela.duplo; nomeIco: "novaPasta"; seta: true; dica: "Novo"''')
+troca('''                        Layout.preferredWidth: campoPesquisa.activeFocus || campoPesquisa.text ? Math.min(260, area.width * 0.26) : Math.min(180, area.width * 0.2)''', '''                        Layout.preferredWidth: campoPesquisa.activeFocus || campoPesquisa.text ? Math.min(260, area.width * 0.26) : janela.duplo ? 110 : Math.min(180, area.width * 0.2)''')
+
 # ---- abas como num navegador: encostadas à esquerda, o nome da pasta e o × sempre à vista ----------------
 troca('''                Layout.preferredHeight: separadores.count > 1 ? 30 : 0
                 visible: separadores.count > 1''', '''                Layout.preferredHeight: 34
