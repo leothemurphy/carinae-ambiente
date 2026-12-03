@@ -96,12 +96,20 @@ def passos():
         arq.selecionar(nomes().index(nome), False)
 
     def painel(nome):
-        from PySide6.QtCore import QObject
-        return janela.contentItem().findChild(QObject, nome)
+        pilha = [janela.contentItem()]
+        while pilha:
+            it = pilha.pop()
+            if it.objectName() == nome:
+                return it
+            pilha.extend(it.childItems())
+        return None
 
     def prop(nome):
         p = painel('painelA')
-        return p.property(nome) if p else 'sem painel'
+        if p is None:
+            falhas.append('não encontrei o painelA')
+            return 'sem painel'
+        return p.property(nome)
 
     seq = []
 
