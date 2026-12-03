@@ -252,6 +252,9 @@ troca('''                    Item { Layout.fillWidth: true }
                     // as quatro vistas (Ícones, Lista, Colunas, Galeria)''', '''                    Item { width: 6 }
 
                     // as quatro vistas (Ícones, Lista, Colunas, Galeria)''')
+# a barra de cima fica mais leve (cortar, copiar, colar, mudar o nome, lixo e etiquetas estão no botão direito
+# e nos atalhos): sobra espaço para as pílulas do caminho
+entre('''                    BotaoIco { nomeIco: "cortar"; dica: "Cortar (Ctrl+X)"''', '''                               onClicado: menuEtqBarra.popup(botaoEtq, 0, botaoEtq.height + 4) }''', '''                    Item { width: 2 }''')
 # os dois botões novos: dois painéis e ver ao lado
 troca('''                    BotaoIco { id: botaoPontos; nomeIco: "acoes"; seta: true; dica: "Ações"''', '''                    BotaoIco { nomeIco: "doisPaineis"; marcado: janela.duplo; dica: "Dois painéis lado a lado (F6)"
                                onClicado: janela.ligarDuplo(!janela.duplo) }

@@ -467,17 +467,7 @@ ApplicationWindow {
                                onClicado: menuOrdenar.popup(botaoOrdenar, 0, botaoOrdenar.height + 4) }
                     BotaoIco { id: botaoNovo; nomeIco: "novaPasta"; seta: true; dica: "Novo"; ativo: janela.emPasta && arquivos.pagina === ""
                                onClicado: menuNovo.popup(botaoNovo, 0, botaoNovo.height + 4) }
-                    BotaoIco { nomeIco: "cortar"; dica: "Cortar (Ctrl+X)"; ativo: arquivos.selecao.length > 0 && arquivos.pagina === ""
-                               onClicado: arquivos.copiarSelecao(true) }
-                    BotaoIco { nomeIco: "copiar"; dica: "Copiar (Ctrl+C)"; ativo: arquivos.selecao.length > 0; onClicado: arquivos.copiarSelecao(false) }
-                    BotaoIco { nomeIco: "colar"; dica: "Colar (Ctrl+V)"; ativo: arquivos.podeColar && arquivos.pagina === ""; onClicado: arquivos.colar() }
-                    BotaoIco { nomeIco: "renomear"; dica: "Mudar o nome (F2)"; ativo: arquivos.selecao.length === 1 && arquivos.pagina === ""
-                               onClicado: janela.renomearIndice = arquivos.selecao[0] }
-                    BotaoIco { nomeIco: "lixo"; dica: "Mover para a Lixeira (Delete)"; ativo: arquivos.selecao.length > 0
-                               onClicado: janela.apagar(false) }
-                    Item { width: 4 }
-                    BotaoIco { id: botaoEtq; nomeIco: "etiqueta"; dica: "Etiquetas"; ativo: arquivos.selecao.length === 1 && arquivos.pagina === ""
-                               onClicado: menuEtqBarra.popup(botaoEtq, 0, botaoEtq.height + 4) }
+                    Item { width: 2 }
                     BotaoIco { nomeIco: "doisPaineis"; marcado: janela.duplo; dica: "Dois painéis lado a lado (F6)"
                                onClicado: janela.ligarDuplo(!janela.duplo) }
                     BotaoIco { nomeIco: "olho"; marcado: janela.verAoClicar && !janela.duplo; ativo: !janela.duplo
