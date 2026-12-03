@@ -1,0 +1,19 @@
+name: "Windows para o HD: partições"
+on:
+  push:
+    paths: [ferramentas/testes/windows-hd/**, .github/workflows/windows-hd.yml]
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update -qq && apt-get install -y -q fdisk util-linux dosfstools ntfs-3g >/dev/null
+      - name: As partições num disco de 500 GB a fingir (ficheiro)
+        run: |
+          bash -n ferramentas/testes/windows-hd/copiar-windows.sh && echo "ok sintaxe"
+          truncate -s 500107862016 /tmp/d.img
+          # o bloco do sfdisk, tal e qual o do script
+          sed -n '/^TOT=/,/^EOF$/p' ferramentas/testes/windows-hd/copiar-windows.sh | sed 's/\$(sudo blockdev --getsize64 "\$ALVO")/500107862016/; s/sudo sfdisk --wipe always "\$ALVO"/sfdisk --wipe always \/tmp\/d.img/' > /tmp/p.sh
+          cat /tmp/p.sh; bash /tmp/p.sh
+          sfdisk -l /tmp/d.img; sfdisk --part-attrs /tmp/d.img 4; sfdisk --part-label /tmp/d.img 3
