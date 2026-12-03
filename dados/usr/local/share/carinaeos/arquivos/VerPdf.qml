@@ -17,7 +17,7 @@ Item {
     PdfDocument {
         id: doc
         source: raiz.ficheiro ? "file://" + raiz.ficheiro.split("/").map(encodeURIComponent).join("/") : ""
-        onStatusChanged: if (status === PdfDocument.Ready) Qt.callLater(raiz.ajustar)
+        onStatusChanged: (s) => { if (s === PdfDocument.Ready) Qt.callLater(raiz.ajustar) }
     }
     PdfMultiPageView {
         id: vista
