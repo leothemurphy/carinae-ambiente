@@ -151,6 +151,7 @@ def passos():
     depois(800, lambda: ok(os.path.isdir(os.path.join(outra, 'Nova pasta')), 'nova pasta no segundo painel'))
     depois(200, lambda: arq.alternarTema())
     depois(900, lambda: captura('8-escuro'))
+    depois(3000, lambda: captura('9-claro-depois'))
     depois(200, lambda: QGuiApplication.quit())
     total = 0
     for ms, f in seq:
