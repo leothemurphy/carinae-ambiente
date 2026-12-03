@@ -1,0 +1,29 @@
+name: "SSD: tirar o Windows antigo e criar a CarinaeOS-Casa"
+on:
+  push:
+    paths: [ferramentas/testes/ssd/**, .github/workflows/ssd.yml]
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update -qq && apt-get install -y -q fdisk util-linux >/dev/null
+      - name: As mesmas partições do SSD do Leo, num ficheiro
+        run: |
+          for f in ferramentas/testes/ssd/*.sh; do bash -n $f && echo "ok sintaxe: $f"; done
+          D=/tmp/ssd.img; truncate -s 256060514304 $D
+          sfdisk $D <<EOF >/dev/null
+          label: gpt
+          start=2048, size=1185792, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+          start=1187840, size=291338240, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+          start=498046976, size=204800, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+          start=498251776, size=1861632, type=DE94BBA4-06D1-4D40-A16A-BFD50179D6AC
+          start=292526080, size=205520896, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+          EOF
+          echo "--- antes"; sfdisk -l $D | tail -6
+          TAM=$(( 292526080 - 2048 ))
+          sfdisk --no-reread --no-tell-kernel --delete $D 1 2 4
+          sfdisk --no-reread --no-tell-kernel --part-type $D 5 0FC63DAF-8483-4772-8E79-3D69D8477DE4
+          echo "start=2048, size=$TAM, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"CarinaeOS-Casa\"" | sfdisk --no-reread --no-tell-kernel --append $D
+          echo "--- depois"; sfdisk -l $D | tail -4; sfdisk --part-label $D 1
