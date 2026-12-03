@@ -192,7 +192,9 @@ entre('''                    // o nome da pasta (duplo clique: ir para outra pas
                         Layout.minimumWidth: 80
                         clip: true
                         readonly property var todas: arquivos.migalhas
-                        readonly property var vistas: todas.length > 4 ? todas.slice(todas.length - 4) : todas
+                        // num caminho apertado ficam só as últimas pastas (a atual sempre)
+                        readonly property int cabem: width < 240 ? 1 : width < 400 ? 2 : 4
+                        readonly property var vistas: todas.length > cabem ? todas.slice(todas.length - cabem) : todas
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width; height: 32; radius: 9
@@ -212,7 +214,7 @@ entre('''                    // o nome da pasta (duplo clique: ir para outra pas
                             id: linhaPilulas
                             x: 4; anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
-                            Text { visible: tituloPasta.todas.length > 4; anchors.verticalCenter: parent.verticalCenter
+                            Text { visible: tituloPasta.todas.length > tituloPasta.cabem; anchors.verticalCenter: parent.verticalCenter
                                    text: "…"; color: t.texto3; font.pixelSize: 13; leftPadding: 6; rightPadding: 4 }
                             Repeater {
                                 model: tituloPasta.vistas
@@ -269,7 +271,7 @@ troca('''                    BotaoIco { id: botaoPontos; nomeIco: "acoes"; seta:
                                visible: janela.modoEscolher === ""; onClicado: janela.pedirDuplo() }
                     BotaoIco { nomeIco: "olho"; marcado: janela.verAoClicar
                                dica: janela.verAoClicar ? "Ver o ficheiro ao clicar: ligado" : "Ver o ficheiro ao clicar: desligado"
-                               visible: janela.modoEscolher === ""
+                               visible: janela.modoEscolher === "" && !janela.duplo
                                onClicado: { janela.verAoClicar = !janela.verAoClicar; janela.verFechado = false } }
                     BotaoIco { id: botaoPontos; nomeIco: "acoes"; seta: true; dica: "Ações"''')
 troca('''            "renomear": "M4.5 19.5h4l10.3-10.3a2 2 0 0 0 0-2.8l-1.2-1.2a2 2 0 0 0-2.8 0L4.5 15.5zM13.5 6.5l4 4"
