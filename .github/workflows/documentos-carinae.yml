@@ -41,6 +41,8 @@ jobs:
           export QT_QPA_PLATFORM=offscreen
           python3 ferramentas/testes/testar-documentos.py /usr/local/share/carinaeos/arquivos/arquivos.py normal capturas 2> erros-finder.txt
           ! grep -E "Finder.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" erros-finder.txt
-      - name: Fotos (no registo)
+      - uses: actions/upload-artifact@v4
         if: always()
-        run: cat saida.txt | sed -n '/@foto/,/@fim/p' | head -c 9000000
+        with:
+          name: fotos-carinae
+          path: capturas/carinae-*.png
