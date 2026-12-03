@@ -145,7 +145,7 @@ troca('''            Text {
             }''', '''            Text {
                 x: 18; anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                 text: ln.modelData.cabecalho || ""
-                color: t.texto3; font.pixelSize: 10.5; font.weight: Font.Bold; font.letterSpacing: 0.8
+                color: t.texto3; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 0.8
             }''')
 troca('''            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: 1; anchors.bottomMargin: 1
             radius: 6
@@ -223,7 +223,7 @@ entre('''                    // o nome da pasta (duplo clique: ir para outra pas
                                             border.width: largarPil.containsDrag ? 2 : 0; border.color: t.acento
                                             Text { id: txtPil; anchors.centerIn: parent; width: Math.min(implicitWidth, 198)
                                                    text: modelData.nome; elide: Text.ElideMiddle
-                                                   color: ultima ? t.acentoTexto : t.texto2; font.pixelSize: 12.5
+                                                   color: ultima ? t.acentoTexto : t.texto2; font.pixelSize: 13
                                                    font.weight: ultima ? Font.DemiBold : Font.Medium }
                                             MouseArea { id: rPil; anchors.fill: parent; hoverEnabled: true
                                                         acceptedButtons: Qt.LeftButton | Qt.RightButton

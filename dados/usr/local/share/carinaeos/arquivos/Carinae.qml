@@ -414,7 +414,7 @@ ApplicationWindow {
                                             border.width: largarPil.containsDrag ? 2 : 0; border.color: t.acento
                                             Text { id: txtPil; anchors.centerIn: parent; width: Math.min(implicitWidth, 198)
                                                    text: modelData.nome; elide: Text.ElideMiddle
-                                                   color: ultima ? t.acentoTexto : t.texto2; font.pixelSize: 12.5
+                                                   color: ultima ? t.acentoTexto : t.texto2; font.pixelSize: 13
                                                    font.weight: ultima ? Font.DemiBold : Font.Medium }
                                             MouseArea { id: rPil; anchors.fill: parent; hoverEnabled: true
                                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1553,7 +1553,7 @@ ApplicationWindow {
             Text {
                 x: 18; anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                 text: ln.modelData.cabecalho || ""
-                color: t.texto3; font.pixelSize: 10.5; font.weight: Font.Bold; font.letterSpacing: 0.8
+                color: t.texto3; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 0.8
             }
             IcoF {
                 anchors.right: parent.right; anchors.rightMargin: 14; anchors.bottom: parent.bottom; anchors.bottomMargin: 6
@@ -2696,7 +2696,7 @@ ApplicationWindow {
                     Text { width: parent.width; text: pv.it ? pv.it.nome : ""; color: t.texto; font.pixelSize: 14; font.weight: Font.Bold; elide: Text.ElideMiddle }
                     Text {
                         width: parent.width; elide: Text.ElideRight
-                        color: t.texto3; font.pixelSize: 11.5
+                        color: t.texto3; font.pixelSize: 12
                         text: {
                             if (!pv.it) return "";
                             let partes = [];
@@ -2721,7 +2721,7 @@ ApplicationWindow {
                     Layout.preferredWidth: txtAbrir.implicitWidth + 28; Layout.preferredHeight: 30
                     radius: 15
                     color: rAbrir.pressed ? Qt.darker(t.acento, 1.15) : t.acento
-                    Text { id: txtAbrir; anchors.centerIn: parent; text: "Abrir"; color: t.acentoTexto; font.pixelSize: 12.5; font.weight: Font.DemiBold }
+                    Text { id: txtAbrir; anchors.centerIn: parent; text: "Abrir"; color: t.acentoTexto; font.pixelSize: 13; font.weight: Font.DemiBold }
                     MouseArea { id: rAbrir; anchors.fill: parent; onClicked: if (arquivos.selecao.length === 1) janela.abrirItem(arquivos.selecao[0]) }
                 }
                 BotaoIco { nomeIco: "x"; dica: "Fechar a vista (volta no próximo clique)"; onClicado: janela.verFechado = true }
@@ -2803,7 +2803,7 @@ ApplicationWindow {
                     textFormat: TextEdit.PlainText
                     text: pv.textoVer
                     color: t.texto; selectionColor: t.acento; selectedTextColor: t.acentoTexto
-                    font.family: "monospace"; font.pixelSize: 12.5
+                    font.family: "monospace"; font.pixelSize: 13
                 }
             }
 
@@ -2965,11 +2965,11 @@ ApplicationWindow {
                        color: lb.marcado && janela.lado === "B" ? t.acentoTexto : t.texto }
                 Text { id: tamB; anchors.right: dataB.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                        width: 70; horizontalAlignment: Text.AlignRight
-                       text: lb.modelData.tamanho; font.pixelSize: 11.5
+                       text: lb.modelData.tamanho; font.pixelSize: 12
                        color: lb.marcado && janela.lado === "B" ? t.acentoTexto : t.texto3 }
                 Text { id: dataB; anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
                        width: Math.min(118, listaB.width * 0.24); elide: Text.ElideRight
-                       text: lb.modelData.data; font.pixelSize: 11.5
+                       text: lb.modelData.data; font.pixelSize: 12
                        color: lb.marcado && janela.lado === "B" ? t.acentoTexto : t.texto3 }
                 DropArea {
                     id: lbDrop
@@ -3041,7 +3041,7 @@ ApplicationWindow {
             Rectangle { width: parent.width; height: 1; color: t.linha }
             Text { x: 14; anchors.verticalCenter: parent.verticalCenter
                    text: pe.bb ? (pe.sel.length ? pe.sel.length + " escolhido(s) de " + pe.itens.length : pe.bb.resumo) : ""
-                   color: t.texto3; font.pixelSize: 11.5 }
+                   color: t.texto3; font.pixelSize: 12 }
             Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
                    text: "arraste para o outro lado · Ctrl ao largar = copiar"; color: t.texto3; font.pixelSize: 11 }
         }
