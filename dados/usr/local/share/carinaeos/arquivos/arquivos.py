@@ -51,7 +51,8 @@ HOME = os.path.expanduser('~')
 
 
 def _ler_estilo():
-    """O aspeto da janela: 'finder' (Finder.qml, o novo) ou 'windows' (Main.qml, o de antes).
+    """O aspeto da janela: 'carinae' (Carinae.qml, o de teste: dois painéis e ver o ficheiro ao lado),
+    'finder' (Finder.qml) ou 'windows' (Main.qml, o de antes).
     Escolhe-se em ~/.config/carinaeos/arquivos-estilo ou com CARINAE_ARQUIVOS_ESTILO=windows."""
     e = os.environ.get('CARINAE_ARQUIVOS_ESTILO', '').strip().lower()
     if not e:
@@ -60,6 +61,8 @@ def _ler_estilo():
                 e = f.read().strip().lower()
         except OSError:
             e = ''
+    if e in ('carinae', 'novo'):
+        return 'carinae'
     return 'windows' if e in ('windows', 'win', 'classico', 'clássico', 'main') else 'finder'
 
 
@@ -3273,6 +3276,12 @@ class Arquivos(QObject):
                  acedido=time.strftime('%d/%m/%Y, %H:%M', time.localtime(st.st_atime)),
                  permissoes=oct(st.st_mode & 0o777)[2:], dono=dono,
                  somenteLeitura=not os.access(cam, os.W_OK), oculto=os.path.basename(cam).startswith('.'))
+        # o Passaporte: de onde veio (o Chrome e o Firefox gravam o endereço no próprio ficheiro)
+        for chave, campo in (('user.xdg.origin.url', 'origem'), ('user.xdg.referrer.url', 'origemPagina')):
+            try:
+                d[campo] = os.getxattr(cam, chave).decode('utf-8', 'replace')
+            except (OSError, AttributeError):
+                pass
         if pasta and os.path.ismount(cam):
             # um disco (ou um disco junto): o espaço vem do próprio disco, sem contar ficheiro a ficheiro
             fs, dev = '', ''
@@ -3585,13 +3594,30 @@ class Arquivos(QObject):
         self._comecar_op(('A mover' if cortar else 'A copiar') + (' %d itens' % n if n > 1 else ' ' + os.path.basename(origens[0])))
         threading.Thread(target=trabalhar, daemon=True).start()
 
+    def _largar(self, origens, mover, pasta):
+        """Como no Windows: largar na pasta onde o ficheiro já está não faz nada (antes fazia "nome - Cópia");
+        vindo de outro programa (a área de trabalho, por exemplo) no mesmo disco move, de outro disco copia."""
+        p = os.path.realpath(pasta)
+        origens = [o for o in origens if os.path.realpath(os.path.dirname(o.rstrip('/'))) != p]
+        if not origens:
+            return
+        if mover:
+            self._colar_fundo(origens, True, pasta)
+            return
+        try:
+            disco = os.stat(pasta).st_dev
+        except OSError:
+            disco = None
+        tudo_aqui = disco is not None and all(os.lstat(o).st_dev == disco for o in origens)
+        self._colar_fundo(origens, tudo_aqui, pasta)        # uma operação só (misturado: copia tudo)
+
     @Slot(str, bool)
     def largarAqui(self, urls, mover):
         """Arrastar ficheiros (de outra janela ou de outro programa) para esta pasta."""
         origens = [QUrl(u).toLocalFile() for u in urls.split('\n') if u.startswith('file://')]
         origens = [o for o in origens if o and os.path.exists(o)]
         if origens and not self._caminho.startswith('carinae:'):
-            self._colar_fundo(origens, mover, self._caminho)
+            self._largar(origens, mover, self._caminho)
 
     @Slot(int, str, bool)
     def largarEm(self, indice, urls, mover):
@@ -3600,7 +3626,7 @@ class Arquivos(QObject):
         origens = [QUrl(u).toLocalFile() for u in urls.split('\n') if u.startswith('file://')]
         origens = [o for o in origens if o and os.path.exists(o) and o != self._itens[indice]['caminho']]
         if origens:
-            self._colar_fundo(origens, mover, self._itens[indice]['caminho'])
+            self._largar(origens, mover, self._itens[indice]['caminho'])
 
     @Slot(str, str, bool)
     def largarPara(self, pasta, urls, mover):
@@ -3610,7 +3636,34 @@ class Arquivos(QObject):
         origens = [QUrl(u).toLocalFile() for u in urls.split('\n') if u.startswith('file://')]
         origens = [o for o in origens if o and os.path.exists(o) and os.path.dirname(o.rstrip('/')) != pasta.rstrip('/')]
         if origens:
-            self._colar_fundo(origens, mover, pasta)
+            self._largar(origens, mover, pasta)
+
+    @Slot(str)
+    def criarPastaCom(self, nome):
+        """Nova pasta com o nome dado (o segundo painel); se já existir, "nome (2)"."""
+        nome = (nome or '').strip()
+        if not nome or '/' in nome or self._caminho.startswith('carinae:'):
+            return
+        p, n = os.path.join(self._caminho, nome), 2
+        while os.path.exists(p):
+            p, n = os.path.join(self._caminho, '%s (%d)' % (nome, n)), n + 1
+        try:
+            os.mkdir(p)
+        except OSError as e:
+            self.aviso.emit('Não consegui criar a pasta: %s' % (e.strerror or e))
+            return
+        self.recarregar()
+
+    @Slot(str, bool)
+    def enviarSelecaoPara(self, pasta, mover):
+        """Dois painéis: copiar (ou mover) o que está escolhido para a pasta do outro lado."""
+        if not pasta or pasta.startswith('carinae:') or not os.path.isdir(pasta):
+            return
+        p = os.path.realpath(pasta)
+        origens = [self._itens[i]['caminho'] for i in self._selecao if 0 <= i < len(self._itens)]
+        origens = [o for o in origens if os.path.realpath(os.path.dirname(o.rstrip('/'))) != p]
+        if origens:
+            self._colar_fundo(origens, bool(mover), pasta)
 
     @Slot()
     def abrirNovaJanela(self):
@@ -3737,6 +3790,24 @@ def _vigia_presa(app):
     app._vigia = t
 
 
+class Paineis(QObject):
+    """Os dois painéis do aspeto Carinae: o segundo é outro Arquivos, criado só quando se liga
+    (até lá não gasta nada)."""
+
+    def __init__(self):
+        super().__init__()
+        self._b = None
+
+    @Slot(str, result=QObject)
+    def criar(self, caminho):
+        if self._b is None:
+            self._b = Arquivos()
+            self._b.setParent(self)
+        c = caminho if caminho and not caminho.startswith('carinae:') and os.path.isdir(caminho) else HOME
+        self._b.entrar(c)
+        return self._b
+
+
 def main():
     if '--religar' in sys.argv:
         return religar_partilhas()
@@ -3782,9 +3853,18 @@ def main():
     QGuiApplication.clipboard().dataChanged.connect(arquivos.areaMudou)
     motor.addImageProvider('miniaturas', Miniaturas())
     motor.rootContext().setContextProperty('arquivos', arquivos)
+    paineis = Paineis()
+    motor.rootContext().setContextProperty('paineis', paineis)
 
     qml = os.path.join(AQUI, 'Finder.qml')
-    if ESTILO == 'finder' and os.path.isfile(qml):
+    novo = os.path.join(AQUI, 'Carinae.qml')
+    if ESTILO == 'carinae' and os.path.isfile(novo):
+        motor.load(novo)
+        if not motor.rootObjects():
+            print('Carinae.qml não carregou; a usar o Finder.qml', file=sys.stderr)
+            marca('Carinae.qml não carregou')
+            motor.load(qml)
+    elif ESTILO == 'finder' and os.path.isfile(qml):
         motor.load(qml)
         if not motor.rootObjects():
             # se o novo aspeto falhar (Qt antigo, ficheiro estragado), abre-se o de antes

@@ -1,0 +1,46 @@
+name: Documentos — aspeto Carinae (teste)
+on:
+  push:
+    paths:
+      - dados/usr/local/share/carinaeos/arquivos/**
+      - ferramentas/documentos-novo/**
+      - ferramentas/testes/testar-carinae.py
+      - .github/workflows/documentos-carinae.yml
+  workflow_dispatch:
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pacotes
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml python3-pyside6.qtquick \
+            python3-pyside6.qtquickcontrols2 python3-pyside6.qtnetwork python3-pyside6.qtsvg python3-pyside6.qttest \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window \
+            qml6-module-qtquick-templates qml6-module-qtqml-models qml6-module-qtqml-workerscript qml6-module-qtcore \
+            qml6-module-qtquick-effects qml6-module-qtquick-pdf qml6-module-qtmultimedia qml6-module-qtquick-shapes \
+            qt6-svg-plugins fonts-inter python3-dbus python3-gi dbus libglib2.0-bin ffmpeg >/dev/null
+          python3 ferramentas/documentos-novo/fazer-carinae.py dados/usr/local/share/carinaeos/arquivos/Finder.qml /tmp/Carinae.qml
+          cmp /tmp/Carinae.qml dados/usr/local/share/carinaeos/arquivos/Carinae.qml || { echo "o Carinae.qml não foi refeito"; exit 1; }
+          cp -a dados/usr/local/share/carinaeos /usr/local/share/
+      - name: Aspeto Carinae — abrir, ver ao lado, dois painéis
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          r=0
+          timeout 90 python3 ferramentas/testes/testar-carinae.py /usr/local/share/carinaeos/arquivos/arquivos.py capturas 2> erros.txt > saida.txt || r=1
+          grep -v "^[A-Za-z0-9+/=]\{200,\}$" saida.txt
+          echo "== erros"; grep -v "^$" erros.txt | grep -v "qt.qpa\|propagateSizeHints" | head -60
+          if grep -E "(Carinae|VerPdf|VerVideo).qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot|Unable)" erros.txt; then echo "FALHA: erros no QML"; r=1; fi
+          grep -q "Carinae.qml não carregou" erros.txt && { echo "FALHA: o Carinae.qml não carregou"; r=1; }
+          exit $r
+      - name: Finder (o de antes) continua a abrir
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          python3 ferramentas/testes/testar-documentos.py /usr/local/share/carinaeos/arquivos/arquivos.py normal capturas 2> erros-finder.txt
+          ! grep -E "Finder.qml:[0-9]+.*(Error|TypeError|ReferenceError|is not|Cannot)" erros-finder.txt
+      - name: Fotos (no registo)
+        if: always()
+        run: cat saida.txt | sed -n '/@foto/,/@fim/p' | head -c 9000000
