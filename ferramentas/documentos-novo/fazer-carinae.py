@@ -84,7 +84,7 @@ troca('''    property int larguraNav: 210
     property bool verFechado: false            // fechado no ×: volta no próximo clique num ficheiro
     property var selVer: null
     Timer { id: relogioVer; interval: 420; onTriggered: janela.selVer = janela.selecionado }
-    readonly property var itemVer: (verAoClicar && !verFechado && emPasta && selVer && !selVer.pasta && modoEscolher === "") ? selVer : null
+    readonly property var itemVer: (!duplo && verAoClicar && !verFechado && emPasta && selVer && !selVer.pasta && modoEscolher === "") ? selVer : null
     function urlFicheiro(c) { return "file://" + c.split("/").map(encodeURIComponent).join("/") }
     function tipoVer(nome) {
         const n = (nome || "").toLowerCase();
@@ -117,6 +117,16 @@ troca('''    property bool lateralVisivel: true
     onItemVerChanged: if (itemVer && arquivos.selecao.length === 1) arquivos.detalhes(arquivos.selecao[0])
 ''')
 
+# com dois painéis a barra lateral de cada um é mais estreita; num painel apertado esconde-se (o botão mostra-a)
+troca('''            width: janela.lateralVisivel ? janela.larguraNav : 0''', '''            width: !janela.lateralVisivel || (janela.duplo && janela.width < 760 && !janela.lateralPedida) ? 0
+                   : janela.duplo ? Math.min(janela.larguraNav, 190) : janela.larguraNav''')
+troca('''                    BotaoIco { nomeIco: "lateral"; dica: "Mostrar/ocultar a barra lateral (Ctrl+Alt+S)"
+                               onClicado: janela.lateralVisivel = !janela.lateralVisivel }''', '''                    BotaoIco { nomeIco: "lateral"; dica: "Mostrar/ocultar a barra lateral (Ctrl+Alt+S)"
+                               onClicado: { if (nav.width === 0 && janela.lateralVisivel) janela.lateralPedida = true; else janela.lateralVisivel = !janela.lateralVisivel } }''')
+troca('''    property bool lateralVisivel: true
+''', '''    property bool lateralVisivel: true
+    property bool lateralPedida: false         // num painel apertado a barra lateral só aparece se a pedirem
+''')
 # ---- barra lateral: As suas pastas | Discos | Rede | Etiquetas -------------------------------------------
 troca('''            else if (m.grupo) loc.push(m);
             else fav.push(m);

@@ -87,7 +87,7 @@ Item {
     property bool verFechado: false            // fechado no ×: volta no próximo clique num ficheiro
     property var selVer: null
     Timer { id: relogioVer; interval: 420; onTriggered: janela.selVer = janela.selecionado }
-    readonly property var itemVer: (verAoClicar && !verFechado && emPasta && selVer && !selVer.pasta && modoEscolher === "") ? selVer : null
+    readonly property var itemVer: (!duplo && verAoClicar && !verFechado && emPasta && selVer && !selVer.pasta && modoEscolher === "") ? selVer : null
     function urlFicheiro(c) { return "file://" + c.split("/").map(encodeURIComponent).join("/") }
     function tipoVer(nome) {
         const n = (nome || "").toLowerCase();
@@ -110,6 +110,7 @@ Item {
     }
     readonly property bool emItens: janela.arq.pagina === "" || janela.arq.pagina === "galeria" || janela.arq.pagina === "pesquisa"
     property bool lateralVisivel: true
+    property bool lateralPedida: false         // num painel apertado a barra lateral só aparece se a pedirem
     onSelecionadoChanged: {
         verFechado = false;
         if (selecionado && !selecionado.pasta && !selVer) relogioVer.restart();
@@ -309,7 +310,8 @@ Item {
         Rectangle {
             id: nav
             x: moldura.border.width; y: moldura.border.width
-            width: janela.lateralVisivel ? janela.larguraNav : 0
+            width: !janela.lateralVisivel || (janela.duplo && janela.width < 760 && !janela.lateralPedida) ? 0
+                   : janela.duplo ? Math.min(janela.larguraNav, 190) : janela.larguraNav
             height: parent.height - 2 * moldura.border.width
             visible: width > 0
             color: t.lateral
@@ -375,7 +377,7 @@ Item {
                     spacing: 2
 
                     BotaoIco { nomeIco: "lateral"; dica: "Mostrar/ocultar a barra lateral (Ctrl+Alt+S)"
-                               onClicado: janela.lateralVisivel = !janela.lateralVisivel }
+                               onClicado: { if (nav.width === 0 && janela.lateralVisivel) janela.lateralPedida = true; else janela.lateralVisivel = !janela.lateralVisivel } }
                     Item { width: 4 }
                     BotaoIco { nomeIco: "chevE"; ativo: janela.arq.podeVoltar; dica: "Voltar (Alt+Seta para a esquerda)"; onClicado: janela.arq.voltar() }
                     BotaoIco { nomeIco: "chevD"; ativo: janela.arq.podeAvancar; dica: "Avançar (Alt+Seta para a direita)"; onClicado: janela.arq.avancar() }

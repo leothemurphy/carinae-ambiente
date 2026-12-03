@@ -129,7 +129,7 @@ def passos():
     depois(200, lambda: arq.limparSelecao())
     depois(700, lambda: ok(prop('itemVer') is None, 'sem nada escolhido a vista fecha'))
     # dois painéis
-    depois(200, lambda: QMetaObject.invokeMethod(janela, 'ligarDuplo', Q_ARG('QVariant', True)))
+    depois(200, lambda: (QMetaObject.invokeMethod(janela, 'ligarDuplo', Q_ARG('QVariant', True)), janela.resize(1640, 900)))
     depois(1500, lambda: (ok(janela.property('duplo') is True, 'dois painéis ligados'),
                           ok(painel('painelB') is not None, 'o segundo painel é um Documentos inteiro (Painel.qml)'),
                           ok(painel('painelB') is not None and painel('painelB').property('ativo') is True, 'o painel novo fica ativo')))

@@ -45,6 +45,17 @@ ApplicationWindow {
         console.log("[documentos] dois painéis:", on);
     }
 
+    // o claro/escuro é o mesmo nos dois painéis
+    Connections {
+        target: arquivos
+        function onTemaMudou() { if (win.b && win.b.escuro !== arquivos.escuro) win.b.alternarTema() }
+    }
+    Connections {
+        target: win.b
+        ignoreUnknownSignals: true
+        function onTemaMudou() { if (win.b.escuro !== arquivos.escuro) arquivos.alternarTema() }
+    }
+
     // o fundo por trás dos dois cartões
     Rectangle {
         anchors.fill: parent
