@@ -77,10 +77,11 @@ if ! pkg-config --exists wlroots-0.19; then
         rm -rf wlroots
         git clone -q --depth 1 --branch 0.19.3 https://gitlab.freedesktop.org/wlroots/wlroots.git wlroots
         cd wlroots
-        meson setup build --prefix=/usr/local --buildtype=release -Dexamples=false -Dxwayland=enabled \
-            -Dbackends=drm,libinput -Drenderers=gles2,vulkan
-        ninja -C build
-        $SUDO ninja -C build install
+        # -Dwerror=false: um libinput mais novo do que a wlroots (Fedora, Arch, openSUSE) só dá avisos, não erros
+        meson setup build --prefix=/usr/local --buildtype=release -Dwerror=false -Dexamples=false -Dxwayland=enabled \
+            -Dbackends=drm,libinput -Drenderers=gles2,vulkan || exit 1
+        ninja -C build || exit 1
+        $SUDO ninja -C build install || exit 1
         # a /usr/local/lib(64) nem sempre está no caminho das bibliotecas (Fedora, Arch): fica lá
         printf '/usr/local/lib\n/usr/local/lib64\n' | $SUDO tee /etc/ld.so.conf.d/carinaeos-local.conf >/dev/null
         $SUDO ldconfig || true
