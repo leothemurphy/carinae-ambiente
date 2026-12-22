@@ -58,6 +58,13 @@ jobs:
               cmp -s "$f" "/$f" || { echo "  DIFERENTE  /$f"; dif=$((dif+1)); }
             done
             [ $dif = 0 ] && echo "  ok  todos os ficheiros iguais aos do PC de referência" || falta=1
+            # as apps (só há .deb): no Debian têm de estar todas; no Ubuntu só avisa
+            case "${{ matrix.imagem }}" in debian*|ubuntu*)
+              for p in carinae-planilha carinae-dossie avanti; do
+                if v=$(dpkg-query -W -f "\${Version}" $p 2>/dev/null); then echo "  ok  $p $v"
+                else case "${{ matrix.imagem }}" in debian*) echo "  FALTA  $p"; falta=1 ;; *) echo "  AVISO: sem $p" ;; esac; fi
+              done ;;
+            esac
             python3 -c "import PySide6.QtCore, PySide6.QtGui, PySide6.QtQml, PySide6.QtQuick, PySide6.QtNetwork; print(\"  ok  PySide6\", PySide6.__version__)" || falta=1
             export QT_QPA_PLATFORM=offscreen HOME=/tmp/casa XDG_RUNTIME_DIR=/tmp/run; mkdir -p $HOME $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
             for app in aurora carinaeos-configuracoes carinaeos-arquivos; do

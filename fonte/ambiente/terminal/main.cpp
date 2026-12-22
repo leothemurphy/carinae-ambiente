@@ -15,18 +15,28 @@
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QJsonArray>
 #include <QQuickStyle>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QSysInfo>
+#include <QTextStream>
 #include <QTimer>
 
 // a aparência guardada em ~/.config/carinaeos/terminal.json (escrita pela "Aparência do terminal")
+// e os dispositivos SSH em ~/.config/carinaeos/ssh-destinos.json (o ecrã de escolha de cada aba nova; as senhas
+// não passam por aqui: ficam cifradas e quem as usa é o carinae-ssh)
 class Configuracao : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap dados READ dados NOTIFY mudou)
+    Q_PROPERTY(QVariantList destinos READ destinos NOTIFY destinosMudaram)
+    Q_PROPERTY(QString esteComputador READ esteComputador CONSTANT)
 public:
     explicit Configuracao(QObject *pai = nullptr) : QObject(pai) {
         m_pasta = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/carinaeos");
         m_ficheiro = m_pasta + QStringLiteral("/terminal.json");
+        m_destinos = m_pasta + QStringLiteral("/ssh-destinos.json");
         QDir().mkpath(m_pasta);
         m_vigia.addPath(m_pasta);
         if (QFile::exists(m_ficheiro)) m_vigia.addPath(m_ficheiro);
@@ -38,6 +48,61 @@ public:
         ler();
     }
     QVariantMap dados() const { return m_dados; }
+    QVariantList destinos() const { return m_listaDestinos; }
+    QString esteComputador() const {
+        return qEnvironmentVariable("USER", QStringLiteral("eu")) + QLatin1Char('@') + QSysInfo::machineHostName();
+    }
+
+    // grava a lista inteira (o QML muda-a e devolve-a): de uma vez, para nunca ficar meio escrita
+    Q_INVOKABLE bool guardarDestinos(const QVariantList &lista) {
+        QSaveFile f(m_destinos);
+        if (!f.open(QIODevice::WriteOnly)) return false;
+        f.write(QJsonDocument(QJsonArray::fromVariantList(lista)).toJson(QJsonDocument::Indented));
+        if (!f.commit()) return false;
+        m_listaDestinos = lista;
+        emit destinosMudaram();
+        return true;
+    }
+
+    // os Host do ~/.ssh/config (sem os que têm * ou ?), para os trazer para a lista
+    Q_INVOKABLE QVariantList lerSshConfig() const {
+        QVariantList r;
+        QFile f(QDir::homePath() + QStringLiteral("/.ssh/config"));
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return r;
+        QTextStream in(&f);
+        QStringList nomes;
+        QVariantMap atual;
+        auto fechar = [&]() {
+            for (const QString &n : nomes) {
+                QVariantMap m = atual;
+                m.insert(QStringLiteral("alias"), n);
+                if (!m.contains(QStringLiteral("endereco"))) m.insert(QStringLiteral("endereco"), n);
+                r.append(m);
+            }
+            nomes.clear();
+            atual.clear();
+        };
+        static const QRegularExpression espaco(QStringLiteral("[\\s=]+"));
+        while (!in.atEnd()) {
+            const QString linha = in.readLine().trimmed();
+            if (linha.isEmpty() || linha.startsWith(QLatin1Char('#'))) continue;
+            const QStringList p = linha.split(espaco, Qt::SkipEmptyParts);
+            const QString k = p.first().toLower();
+            if (k == QLatin1String("host") || k == QLatin1String("match")) {
+                fechar();
+                if (k == QLatin1String("host"))
+                    for (int i = 1; i < p.size(); ++i)
+                        if (!p[i].contains(QLatin1Char('*')) && !p[i].contains(QLatin1Char('?')) && !p[i].startsWith(QLatin1Char('!')))
+                            nomes << p[i];
+            } else if (p.size() > 1) {
+                if (k == QLatin1String("hostname")) atual.insert(QStringLiteral("endereco"), p[1]);
+                else if (k == QLatin1String("user")) atual.insert(QStringLiteral("utilizador"), p[1]);
+                else if (k == QLatin1String("port")) atual.insert(QStringLiteral("porta"), p[1].toInt());
+            }
+        }
+        fechar();
+        return r;
+    }
 
     Q_INVOKABLE void novaJanela(const QString &pasta) {
         QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--workdir"), pasta});
@@ -46,9 +111,11 @@ public:
 
 signals:
     void mudou();
+    void destinosMudaram();
 
 private:
     void ler() {
+        lerDestinos();
         if (QFile::exists(m_ficheiro) && !m_vigia.files().contains(m_ficheiro)) m_vigia.addPath(m_ficheiro);
         QFile f(m_ficheiro);
         QVariantMap novo;
@@ -58,7 +125,18 @@ private:
             emit mudou();
         }
     }
-    QString m_pasta, m_ficheiro;
+    void lerDestinos() {
+        if (QFile::exists(m_destinos) && !m_vigia.files().contains(m_destinos)) m_vigia.addPath(m_destinos);
+        QFile f(m_destinos);
+        QVariantList novo;
+        if (f.open(QIODevice::ReadOnly)) novo = QJsonDocument::fromJson(f.readAll()).array().toVariantList();
+        if (novo != m_listaDestinos) {
+            m_listaDestinos = novo;
+            emit destinosMudaram();
+        }
+    }
+    QString m_pasta, m_ficheiro, m_destinos;
+    QVariantList m_listaDestinos;
     QVariantMap m_dados;
     QFileSystemWatcher m_vigia;
     QTimer m_atraso;

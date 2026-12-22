@@ -229,7 +229,7 @@ QtObject {
                     // a borda respira devagar: é um lembrete que está à espera
                     QtObject { id: brilho; property real valor: 0.5 }
                     SequentialAnimation {
-                        running: true; loops: Animation.Infinite
+                        running: true; loops: 2; onFinished: brilho.valor = 0.85   // CarinaeOS leve: respira 2x e fica
                         NumberAnimation { target: brilho; property: "valor"; to: 0.95; duration: 1100; easing.type: Easing.InOutSine }
                         NumberAnimation { target: brilho; property: "valor"; to: 0.35; duration: 1100; easing.type: Easing.InOutSine }
                     }

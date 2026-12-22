@@ -25,6 +25,8 @@
  *          tocar para clicar — no lugar do setxkbmap, xset e xinput. Mudam na hora (inotify).
  *          Os comandos dos nossos programas (no lugar do xdotool e do xrandr):
  *              gravidade-wl --enviar colar | encaixar-esq | encaixar-dir | maximizar | gama V A Z BRILHO
+ *                                    tela-virtual [LxA] [escala] [cima|baixo|esquerda|direita] | tela-virtual-fechar [NOME]
+ *          (a tela virtual é um monitor sem placa: o wayvnc mostra-a no telemóvel — ver gravidade-tela-s20)
  *          (só do mesmo utilizador; um socket em $XDG_RUNTIME_DIR, por cada sessão).
  * Regra do projeto: SEM Xwayland por omissão — os programas são nativos Wayland (os nossos são refeitos;
  * nada de X11 "por baixo"). O suporte existe só para quem o ligar à mão (--com-x11), não é usado pelo CarinaeOS.
@@ -47,6 +49,7 @@
 #include <math.h>
 #include <signal.h>
 #include <sys/wait.h>
+#include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +59,8 @@
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/backend/session.h>
+#include <wlr/backend/headless.h>   /* tela virtual (o telemóvel como segundo monitor, pelo wayvnc) */
+#include <wlr/backend/multi.h>
 #include <wlr/config.h>
 #if WLR_HAS_LIBINPUT_BACKEND
 #include <libinput.h>
@@ -86,12 +91,17 @@
 #include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_screencopy_v1.h>        /* acesso remoto (wayvnc): ver o ecrã */
+#include <wlr/types/wlr_ext_image_copy_capture_v1.h>   /* o mesmo pelo protocolo novo (diz a placa) */
+#include <wlr/types/wlr_ext_image_capture_source_v1.h>
 #include <wlr/types/wlr_virtual_keyboard_v1.h>  /* acesso remoto (wayvnc): teclado à distância */
 #include <wlr/types/wlr_virtual_pointer_v1.h>   /* acesso remoto (wayvnc): rato à distância */
+#include <wlr/types/wlr_export_dmabuf_v1.h>     /* (16/12) a tela do iPad pelo Sunshine/Moonlight (vídeo H.264) */
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>     /* apps novas pedem o cursor pelo nome (seta, mão, texto…) */
 #include <wlr/types/wlr_xdg_decoration_v1.h>
+#include <wlr/types/wlr_xdg_activation_v1.h>  /* os apps pedem para vir para a frente (clique num aviso) */
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
@@ -139,6 +149,11 @@ struct zona_f { double x, y, w, h; };
 struct servidor {
     struct wl_display *display;
     struct wlr_backend *backend;
+    struct wlr_backend *headless;      /* telas virtuais (gravidade-wl --enviar tela-virtual): o S20 pelo wayvnc */
+    int virtual_w, virtual_h;          /* o tamanho pedido para a próxima tela virtual */
+    float virtual_escala;
+    char virtual_lado;                 /* onde fica: c(ima), b(aixo), e(squerda), d(ireita) */
+    char virtual_junto[32];            /* de que monitor (ex.: HDMI-A-2); vazio = de todos */
     struct wlr_renderer *renderer;
     struct wlr_allocator *allocator;
     struct wlr_compositor *compositor;
@@ -163,6 +178,9 @@ struct servidor {
 
     struct wlr_xdg_decoration_manager_v1 *decoracoes;
     struct wl_listener nova_decoracao;
+    struct wlr_xdg_activation_v1 *ativacao;
+    struct wl_listener pedido_ativar;
+    uint64_t ativar_ate;               /* até quando um app pode vir para a frente sozinho (clicou-se num aviso) */
 
     struct wlr_xwayland *xwayland;
     struct wl_listener xwayland_pronto;
@@ -180,10 +198,32 @@ struct servidor {
     struct wl_listener nova_entrada;
     /* acesso remoto: só o programa wayvnc vê estes três (filtro_globais) */
     struct wl_global *copia_global, *vteclado_global, *vrato_global;
+    struct wl_global *copia_ext_global, *fonte_ext_global;   /* (13/12) ext-image-copy-capture, também só o wayvnc */
+    struct wl_global *exporta_global;  /* (16/12) wlr-export-dmabuf: o Sunshine (e o wayvnc) vêem o ecrã pela placa */
     struct wl_listener novo_vteclado, novo_vrato;
     struct wl_listener backend_destruido;
     bool backend_morto;                /* o backend acabou sozinho (ex.: fechou-se a janela de teste) */
     struct wl_listener pedido_cursor;
+    /* "a abrir": um programa novo ligou-se e ainda não mostrou a janela → seta com a rodinha (progress) */
+    struct a_abrir { struct servidor *s; struct wl_client *c; struct wl_listener fim; uint64_t desde, ate; bool usado; } abrir[16];
+    bool ocupado;
+    struct wl_event_source *ocupado_relogio;
+    struct wl_listener cliente_novo;
+    /* efeitos das janelas (~/.config/carinaeos/supernova.json, escrito pelas Configurações › Janelas) */
+    struct efeitos {
+        int abrir;                     /* 0 nada, 1 desvanecer, 2 voar (sobe ao abrir, desce ao fechar) */
+        int minimizar;                 /* 0 nada, 1 desvanecer, 2 descer para a Dock */
+        int sombra_r;                  /* 0 = sem sombra */
+        double sombra_a;
+        double transp;                 /* opacidade das janelas de trás (1 = opacas) */
+        double foco;                   /* quanto escurecem as janelas de trás (0 = nada) */
+        double vel;                    /* 0 = sem animações; 1 normal; 0.5 rápido; 1.6 lento */
+    } ef;
+    struct wlr_buffer *sombra_peca[8];
+    struct wlr_buffer *preto;
+    struct wl_list fantasmas;          /* janelas a fechar (a animação de fechar, com o último desenho delas) */
+    struct wlr_cursor_shape_manager_v1 *formas;
+    struct wl_listener pedido_forma;
     struct wl_listener pedido_selecao;
     /* arrastar e largar entre programas (ficheiros do Documentos para outra pasta ou outro programa…) */
     struct wl_listener pedido_arrastar, comecar_arrastar, fim_arrastar;
@@ -209,6 +249,10 @@ struct servidor {
     struct wl_resource *bloqueio;      /* o carinae_lock_v1 do programa de bloqueio que está a correr */
     struct wl_event_source *relancar;  /* volta a lançar o carinae-bloqueio-wl se ele cair */
     struct wl_event_source *batida;    /* dá "frames" às janelas escondidas, para não ficarem presas */
+    bool paineis_cima;                 /* ecrã inteiro: o rato encostou à borda e a barra/Dock subiram por cima */
+    struct wl_event_source *baixar_paineis; /* volta a pô-las por baixo quando o rato sai delas */
+    struct wlr_surface *agarrado;      /* «grab implícito»: a superfície onde se carregou no botão do rato */
+    double agarrado_x, agarrado_y;     /* onde ela começa no ecrã (para as coordenadas fora dela) */
     struct wl_global *fotografia_global; /* carinae-screenshot-v1 */
     /* energia (carinae-power-v1) */
     struct wl_global *energia_global;
@@ -262,6 +306,8 @@ struct monitor {
     struct wl_listener pedido_estado;
     struct wl_listener destruir;
 };
+
+static struct monitor *monitor_por_nome(struct servidor *s, const char *nome);   /* (mais abaixo, nos monitores) */
 
 enum encaixe { ENCAIXE_NENHUM, ENCAIXE_ESQ, ENCAIXE_DIR, ENCAIXE_ZONA };
 
@@ -319,6 +365,13 @@ struct janela {
     struct wl_listener sem_resposta;
     bool fecho_pedido;
     int fecho_tentativas;
+    /* efeitos (Configurações › Janelas): sombra, escurecer quando atrás, animações */
+    struct wlr_scene_tree *sombra;     /* 9 peças à volta da janela (só nas que têm a nossa moldura) */
+    struct wlr_scene_buffer *sombra_b[8];
+    struct wlr_scene_buffer *escuro;   /* o "foco estelar": um véu escuro por cima quando não está ativa */
+    int anim;                          /* ANIM_* */
+    uint64_t anim_ini;
+    double anim_dur;
 };
 
 /* uma wl_surface que a Aurora marcou como peça do ambiente (pode chegar antes ou depois da janela xdg) */
@@ -363,6 +416,8 @@ struct teclado {
 
 static void desenhar_moldura(struct janela *j);
 static void focar(struct janela *j);
+enum { ANIM_NADA, ANIM_ABRIR, ANIM_MIN, ANIM_REST };
+static void anim_comecar(struct janela *j, int tipo);
 static void tarefas_estados(struct servidor *s);
 static void tarefas_abrir(struct janela *j);
 static void tarefas_fechar(struct janela *j);
@@ -865,6 +920,7 @@ static void focar(struct janela *j) {
     if (j->minimizada) {
         j->minimizada = false;
         atualizar_visivel(j);
+        anim_comecar(j, ANIM_REST);
         if (j->xs) wlr_xwayland_surface_set_minimized(j->xs, false);
     }
     wlr_scene_node_raise_to_top(&j->arvore->node);
@@ -890,7 +946,8 @@ static struct janela *primeira_visivel(struct servidor *s) {
 static void minimizar(struct janela *j) {
     if (!j->mapeada || j->minimizada || j->menu || j->shell) return;
     j->minimizada = true;
-    wlr_scene_node_set_enabled(&j->arvore->node, false);
+    anim_comecar(j, ANIM_MIN);              /* desvanece / desce para a Dock e só depois se esconde */
+    if (!j->anim) wlr_scene_node_set_enabled(&j->arvore->node, false);
     j_ativar(j, false);
     if (j->xs) wlr_xwayland_surface_set_minimized(j->xs, true);
     /* vai para o fim da lista (o Alt+Tab trá-la de volta) */
@@ -1443,12 +1500,15 @@ static void rato_destruido(struct wl_listener *l, void *data) {
     escrever_ratos(s);
 }
 
+static void cursor_recarregar(struct servidor *s);
+static void ler_efeitos(struct servidor *s);
+
 /* as Configurações gravaram o teclado.json ou o rato.json: aplica já */
 static int escolhas_mudaram(int fd, uint32_t mascara, void *dados) {
     (void)mascara;
     struct servidor *s = dados;
     char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
-    bool teclado = false, rato = false;
+    bool teclado = false, rato = false, cursor = false, efeitos = false;
     ssize_t n;
     while ((n = read(fd, buf, sizeof buf)) > 0) {
         for (char *p = buf; p < buf + n;) {
@@ -1456,6 +1516,8 @@ static int escolhas_mudaram(int fd, uint32_t mascara, void *dados) {
             if (e->len) {
                 if (!strcmp(e->name, "teclado.json")) teclado = true;
                 if (!strcmp(e->name, "rato.json")) rato = true;
+                if (!strcmp(e->name, "cursor.json")) cursor = true;
+                if (!strcmp(e->name, "supernova.json")) efeitos = true;
             }
             p += sizeof(struct inotify_event) + e->len;
         }
@@ -1465,6 +1527,8 @@ static int escolhas_mudaram(int fd, uint32_t mascara, void *dados) {
         wl_list_for_each(t, &s->teclados, link) if (!t->virtual) aplicar_teclado(s, t->wlr_keyboard);
         wlr_log(WLR_INFO, NOME ": teclado: as escolhas novas foram aplicadas");
     }
+    if (cursor) cursor_recarregar(s);
+    if (efeitos) ler_efeitos(s);
     if (rato) {
         struct rato *r;
         wl_list_for_each(r, &s->ratos, link) aplicar_rato(s, r->dev);
@@ -1551,11 +1615,153 @@ static void nova_entrada(struct wl_listener *l, void *data) {
     wlr_seat_set_capabilities(s->seat, caps);
 }
 
+/* ---- "a abrir" (06/12): do clique até a janela aparecer, a seta leva uma rodinha, como no Windows/macOS.
+   Começa quando um programa novo se liga à Gravidade (ou quando alguém manda "gravidade-wl --enviar a-abrir")
+   e acaba quando ele mostra a primeira janela, quando sai, ou ao fim de 6 s. Os primeiros 150 ms não contam
+   (programas de um instante, como o wl-copy, não fazem piscar o cursor). --- */
+#define ABRIR_ESPERA 150
+#define ABRIR_MAX 6000
+static void movimento(struct servidor *s, uint32_t tempo);
+
+static const char *seta(struct servidor *s) { return s->ocupado ? "progress" : "default"; }
+
+static void refrescar_cursor(struct servidor *s) {
+    if (s->modo != CURSOR_NORMAL || s->bloqueado) return;
+    /* sair e voltar a entrar na superfície: a app manda outra vez o cursor dela (e nós trocamo-lo, se for o caso) */
+    wlr_seat_pointer_clear_focus(s->seat);
+    wlr_cursor_set_xcursor(s->cursor, s->cursores, seta(s));
+    movimento(s, (uint32_t)agora_ms());
+}
+
+static void reavaliar_abrir(struct servidor *s) {
+    const uint64_t agora = agora_ms();
+    bool ocupado = false;
+    uint64_t proximo = 0;
+    for (int i = 0; i < 16; i++) {
+        struct a_abrir *a = &s->abrir[i];
+        if (!a->usado) continue;
+        if (agora >= a->ate) {                       /* passou o tempo: desiste */
+            if (a->c) wl_list_remove(&a->fim.link);
+            a->usado = false;
+            continue;
+        }
+        if (agora >= a->desde + ABRIR_ESPERA) ocupado = true;
+        else if (!proximo || a->desde + ABRIR_ESPERA < proximo) proximo = a->desde + ABRIR_ESPERA;
+        if (!proximo || a->ate < proximo) proximo = a->ate;
+    }
+    if (s->ocupado_relogio)
+        wl_event_source_timer_update(s->ocupado_relogio, proximo ? (int)(proximo - agora) + 1 : 0);
+    if (ocupado != s->ocupado) {
+        s->ocupado = ocupado;
+        refrescar_cursor(s);
+    }
+}
+
+static int relogio_abrir(void *dados) { reavaliar_abrir(dados); return 0; }
+
+static void abrir_cliente_saiu(struct wl_listener *l, void *data) {
+    (void)data;
+    struct a_abrir *a = wl_container_of(l, a, fim);
+    /* o programa está a sair: não mexer no rato agora; reavalia logo a seguir */
+    wl_list_remove(&a->fim.link);
+    a->usado = false;
+    if (a->s->ocupado_relogio) wl_event_source_timer_update(a->s->ocupado_relogio, 1);
+}
+
+static bool processo_de_instante(struct wl_client *c) {
+    pid_t pid = 0; uid_t uid; gid_t gid;
+    wl_client_get_credentials(c, &pid, &uid, &gid);
+    if (pid <= 0) return false;
+    char p[64], nome[32] = "";
+    snprintf(p, sizeof p, "/proc/%d/comm", (int)pid);
+    FILE *f = fopen(p, "r");
+    if (!f) return false;
+    if (!fgets(nome, sizeof nome, f)) nome[0] = 0;
+    fclose(f);
+    nome[strcspn(nome, "\n")] = 0;
+    static const char *fora[] = { "wl-copy", "wl-paste", "wayvnc", "grim", "slurp", "wtype", "wlr-randr",
+                                  "carinae-captura", "carinae-bloquei", "Xwayland", NULL };
+    for (int i = 0; fora[i]; i++) if (!strcmp(nome, fora[i])) return true;
+    return false;
+}
+
+static void comecar_abrir(struct servidor *s, struct wl_client *c, uint64_t ate_ms) {
+    for (int i = 0; i < 16; i++) {
+        struct a_abrir *a = &s->abrir[i];
+        if (a->usado) continue;
+        *a = (struct a_abrir){ .s = s, .c = c, .desde = agora_ms(), .ate = agora_ms() + ate_ms, .usado = true };
+        if (!c) a->desde -= ABRIR_ESPERA;            /* pedido explícito: já */
+        if (c) { a->fim.notify = abrir_cliente_saiu; wl_client_add_destroy_listener(c, &a->fim); }
+        reavaliar_abrir(s);
+        return;
+    }
+}
+
+static void cliente_ligou(struct wl_listener *l, void *data) {
+    struct servidor *s = wl_container_of(l, s, cliente_novo);
+    struct wl_client *c = data;
+    if (s->bloqueado || processo_de_instante(c)) return;
+    comecar_abrir(s, c, ABRIR_MAX);
+}
+
+/* apareceu uma janela: acaba o "a abrir" desse programa (e os pedidos explícitos) */
+static void janela_apareceu(struct servidor *s, struct wlr_surface *sup) {
+    struct wl_client *c = sup && sup->resource ? wl_resource_get_client(sup->resource) : NULL;
+    bool mudou = false;
+    for (int i = 0; i < 16; i++) {
+        struct a_abrir *a = &s->abrir[i];
+        if (a->usado && (!a->c || a->c == c)) {
+            if (a->c) wl_list_remove(&a->fim.link);
+            a->usado = false;
+            mudou = true;
+        }
+    }
+    if (mudou) reavaliar_abrir(s);
+}
+
+/* o tema do cursor mudou nas Configurações (elas gravam ~/.config/carinaeos/cursor.json): troca já */
+static void tema_cursor_ler(bool forcar);
+static int tamanho_cursor(void);
+static void cursor_recarregar(struct servidor *s) {
+    tema_cursor_ler(true);
+    struct wlr_xcursor_manager *novo = wlr_xcursor_manager_create(getenv("XCURSOR_THEME"), tamanho_cursor());
+    if (!novo) return;
+    struct wlr_xcursor_manager *velho = s->cursores;
+    s->cursores = novo;
+    wlr_cursor_set_xcursor(s->cursor, s->cursores, seta(s));
+    wlr_xcursor_manager_destroy(velho);
+    if (s->xwayland && wlr_xcursor_manager_load(s->cursores, 1)) {
+        struct wlr_xcursor *xc = wlr_xcursor_manager_get_xcursor(s->cursores, "default", 1);
+        if (!xc) xc = wlr_xcursor_manager_get_xcursor(s->cursores, "left_ptr", 1);
+        if (xc && xc->image_count > 0) {
+            struct wlr_xcursor_image *im = xc->images[0];
+            wlr_xwayland_set_cursor(s->xwayland, im->buffer, im->width * 4, im->width, im->height,
+                                    (int32_t)im->hotspot_x, (int32_t)im->hotspot_y);
+        }
+    }
+    refrescar_cursor(s);
+    wlr_log(WLR_INFO, NOME ": cursor: tema %s, %d px", getenv("XCURSOR_THEME"), tamanho_cursor());
+}
+
 static void pedido_cursor(struct wl_listener *l, void *data) {
     struct servidor *s = wl_container_of(l, s, pedido_cursor);
     struct wlr_seat_pointer_request_set_cursor_event *ev = data;
+    if (s->seat->pointer_state.focused_client != ev->seat_client) return;
+    if (s->ocupado && ev->surface) { wlr_cursor_set_xcursor(s->cursor, s->cursores, "progress"); return; }
+    wlr_cursor_set_surface(s->cursor, ev->surface, ev->hotspot_x, ev->hotspot_y);
+}
+
+/* o mesmo pedido, mas pelo protocolo cursor-shape-v1 (GTK4, Qt 6.8, Chrome/Electron recentes): a app diz o NOME
+   do cursor e a Gravidade desenha-o com o tema do CarinaeOS. Sem isto essas apps ficavam com o cursor errado. */
+static void pedido_forma(struct wl_listener *l, void *data) {
+    struct servidor *s = wl_container_of(l, s, pedido_forma);
+    struct wlr_cursor_shape_manager_v1_request_set_shape_event *ev = data;
+    if (ev->device_type != WLR_CURSOR_SHAPE_MANAGER_V1_DEVICE_TYPE_POINTER) return;
+    if (s->modo != CURSOR_NORMAL) return;
     if (s->seat->pointer_state.focused_client == ev->seat_client)
-        wlr_cursor_set_surface(s->cursor, ev->surface, ev->hotspot_x, ev->hotspot_y);
+        wlr_cursor_set_xcursor(s->cursor, s->cursores,
+                               s->ocupado && ev->shape == WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT
+                               ? "progress" : wlr_cursor_shape_v1_name(ev->shape));
 }
 
 static void pedido_selecao(struct wl_listener *l, void *data) {
@@ -1605,7 +1811,12 @@ static void comecar_arrastar(struct wl_listener *l, void *data) {
 /* a janela debaixo do ponto. *sup = superfície da app (NULL se for a nossa moldura) */
 static struct janela *janela_em(struct servidor *s, double lx, double ly, struct wlr_surface **sup, double *sx, double *sy) {
     *sup = NULL;
+    /* o desenho que acompanha o rato ao arrastar fica mesmo debaixo do ponteiro: não conta como janela
+       (senão o "largar" ia para ele e ninguém o recebia) */
+    bool icone = s->icone_arrasto && s->icone_arrasto->node.enabled;
+    if (icone) wlr_scene_node_set_enabled(&s->icone_arrasto->node, false);
     struct wlr_scene_node *no = wlr_scene_node_at(&s->cena->tree.node, lx, ly, sx, sy);
+    if (icone) wlr_scene_node_set_enabled(&s->icone_arrasto->node, true);
     if (!no || no->type != WLR_SCENE_NODE_BUFFER) return NULL;
     struct wlr_scene_buffer *buf = wlr_scene_buffer_from_node(no);
     struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(buf);
@@ -1806,11 +2017,71 @@ static void apagar_hover(struct servidor *s) {
     s->sob_rato = NULL;
 }
 
+/* --- ecrã inteiro: encostar o rato à borda mostra a barra, a Dock e o lançador da borda ---
+   Os painéis da Aurora (barra, Dock e as tiras de 3 px que a fazem aparecer) vivem na camada_paineis, que fica
+   por baixo da camada_cheio: em ecrã inteiro ficavam tapados e o rato nunca lhes chegava. Quando o rato encosta a
+   uma borda de fora do monitor (sem outro monitor desse lado) por cima de uma janela em ecrã inteiro, a camada
+   dos painéis passa para cima da do ecrã inteiro; volta para baixo quando o rato já não está em nenhum painel. */
+static bool rato_nos_paineis(struct servidor *s) {
+    double sx, sy;
+    return wlr_scene_node_at(&s->camada_paineis->node, s->cursor->x, s->cursor->y, &sx, &sy) != NULL;
+}
+
+static void paineis_por_cima(struct servidor *s, bool sim) {
+    if (s->paineis_cima == sim) return;
+    s->paineis_cima = sim;
+    wlr_log(WLR_DEBUG, NOME ": ecrã inteiro: painéis %s", sim ? "por cima (rato na borda)" : "outra vez por baixo");
+    if (sim) wlr_scene_node_place_above(&s->camada_paineis->node, &s->camada_cheio->node);
+    else wlr_scene_node_place_below(&s->camada_paineis->node, &s->camada_cheio->node);
+}
+
+/* o rato está encostado a uma borda de fora do monitor onde está? */
+static bool rato_na_borda(struct servidor *s) {
+    const double px = s->cursor->x, py = s->cursor->y;
+    struct wlr_box m;
+    if (!caixa_monitor(s, px, py, &m)) return false;
+    if (py >= m.y + m.height - 2 && !wlr_output_layout_output_at(s->layout, px, m.y + m.height + 1)) return true;
+    if (px >= m.x + m.width - 2 && !wlr_output_layout_output_at(s->layout, m.x + m.width + 1, py)) return true;
+    if (py <= m.y + 1 && !wlr_output_layout_output_at(s->layout, px, m.y - 2)) return true;
+    if (px <= m.x + 1 && !wlr_output_layout_output_at(s->layout, m.x - 2, py)) return true;
+    return false;
+}
+
+static int baixar_paineis(void *dados) {
+    struct servidor *s = dados;
+    if (!s->paineis_cima) return 0;
+    if (!s->bloqueado && (rato_nos_paineis(s) || rato_na_borda(s)))
+        wl_event_source_timer_update(s->baixar_paineis, 700);   /* ainda lá está: ver outra vez daqui a pouco */
+    else
+        paineis_por_cima(s, false);
+    return 0;
+}
+
+static void bordas_ecra_inteiro(struct servidor *s) {
+    if (s->paineis_cima || s->bloqueado || s->mesa) return;   /* já estão por cima (o relógio trata de os baixar) */
+    double sx, sy;
+    if (!wlr_scene_node_at(&s->camada_cheio->node, s->cursor->x, s->cursor->y, &sx, &sy)) return;
+    if (!rato_na_borda(s)) return;
+    paineis_por_cima(s, true);
+    wl_event_source_timer_update(s->baixar_paineis, 700);
+}
+
 static void movimento(struct servidor *s, uint32_t tempo) {
     if (s->icone_arrasto)
         wlr_scene_node_set_position(&s->icone_arrasto->node, (int)s->cursor->x, (int)s->cursor->y);
     if (s->modo == CURSOR_MOVER) { mover(s); return; }
     if (s->modo == CURSOR_REDIMENSIONAR) { redimensionar(s); return; }
+    /* «grab implícito» (como manda o Wayland): com um botão carregado, o rato continua a ser da superfície onde se
+       carregou, mesmo fora dela, até se largar. Antes passava logo para a janela de baixo: arrastar um separador para
+       fora do navegador, selecionar texto ou arrastar uma barra de deslocamento e sair da janela perdia-se a meio.
+       Não se mete quando há outro «grab» (menus que se abrem ao carregar, arrastar ficheiros entre janelas). */
+    if (!s->bloqueado && s->agarrado && !s->seat->drag && s->seat->pointer_state.button_count > 0
+            && s->seat->pointer_state.grab == s->seat->pointer_state.default_grab
+            && s->seat->pointer_state.focused_surface == s->agarrado) {
+        wlr_seat_pointer_notify_motion(s->seat, tempo, s->cursor->x - s->agarrado_x, s->cursor->y - s->agarrado_y);
+        return;
+    }
+    bordas_ecra_inteiro(s);
     double sx, sy;
     struct wlr_surface *sup = NULL;
     struct janela *j = janela_em(s, s->cursor->x, s->cursor->y, &sup, &sx, &sy);
@@ -1832,13 +2103,17 @@ static void movimento(struct servidor *s, uint32_t tempo) {
         if (s->sob_rato != j) apagar_hover(s);
         s->sob_rato = j;
         if (b != j->hover) { j->hover = b; desenhar_moldura(j); }
-        wlr_cursor_set_xcursor(s->cursor, s->cursores, b != BOTAO_NENHUM ? "default" : cursor_bordas(bordas_em(j, lx, ly)));
+        wlr_cursor_set_xcursor(s->cursor, s->cursores, b != BOTAO_NENHUM ? seta(s) : cursor_bordas(bordas_em(j, lx, ly)));
         wlr_seat_pointer_clear_focus(s->seat);
         return;
     }
     apagar_hover(s);
-    if (!j) wlr_cursor_set_xcursor(s->cursor, s->cursores, "default");
+    if (!j) wlr_cursor_set_xcursor(s->cursor, s->cursores, seta(s));
     if (sup) {
+        /* entrou numa superfície nova: começa com a seta; se a app quiser outro cursor, manda-o ao receber o "enter".
+           Antes ficava o da janela anterior (a "mãozinha" que não saía). */
+        if (sup != s->seat->pointer_state.focused_surface)
+            wlr_cursor_set_xcursor(s->cursor, s->cursores, seta(s));
         wlr_seat_pointer_notify_enter(s->seat, sup, sx, sy);
         wlr_seat_pointer_notify_motion(s->seat, tempo, sx, sy);
     } else {
@@ -1931,6 +2206,17 @@ static void cursor_button(struct wl_listener *l, void *data) {
             wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button, ev->state);
             return;
         }
+        /* «grab implícito»: o largar vai para a superfície onde se carregou (mesmo que o rato esteja noutra janela
+           ou numa moldura); largados todos os botões, o rato volta a ser de quem está por baixo */
+        if (s->agarrado && s->seat->pointer_state.button_count > 0
+                && s->seat->pointer_state.focused_surface == s->agarrado) {
+            wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button, ev->state);
+            if (s->seat->pointer_state.button_count == 0) {
+                s->agarrado = NULL;
+                movimento(s, ev->time_msec);
+            }
+            return;
+        }
         if (j && !sup) { clique_moldura(j, ev, false); return; }
         /* soltou fora do botão carregado: apaga-o */
         struct janela *k;
@@ -1938,6 +2224,13 @@ static void cursor_button(struct wl_listener *l, void *data) {
             if (k->premido != BOTAO_NENHUM) { k->premido = BOTAO_NENHUM; desenhar_moldura(k); }
         wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button, ev->state);
         return;
+    }
+    /* carregou num botão: esta superfície fica com o rato até se largarem os botões (o «grab implícito») */
+    if (sup && s->seat->pointer_state.button_count == 0) {
+        s->agarrado = sup;
+        s->agarrado_x = s->cursor->x - sx;
+        s->agarrado_y = s->cursor->y - sy;
+        wlr_log(WLR_DEBUG, NOME ": grab implícito: o rato fica com a superfície até se largar o botão");
     }
     if (j && j->shell) {
         /* uma peça da Aurora: o clique vai para ela; o teclado só se ela o aceitar. Se não aceita (a barra,
@@ -2052,9 +2345,317 @@ static int monitor_repetir(void *dados) {
     return 0;
 }
 
+/* ==== efeitos das janelas na sessão Wayland (06/12): o que no X11 o picom faz ====
+   - sombra: 8 peças (cantos e lados) de uma sombra desfocada desenhada uma vez, esticadas à volta da janela;
+   - janelas de trás: mais transparentes e/ou mais escuras ("foco estelar");
+   - animações: desvanecer / voar ao abrir e fechar, desvanecer / descer para a Dock ao minimizar.
+   Tudo é aplicado a cada imagem (efeitos_quadro), por isso acompanha mudanças de tamanho e de foco.
+   As peças nossas não apanham o rato (point_accepts_input = falso). */
+#define LADO_PECA 16
+static bool nao_aceita(struct wlr_scene_buffer *b, double *sx, double *sy) { (void)b; (void)sx; (void)sy; return false; }
+
+static struct wlr_buffer *buffer_pixels(int w, int h, const uint32_t *px) {
+    struct buffer_cairo *b = calloc(1, sizeof(*b));
+    if (!b) return NULL;
+    b->sup = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    if (cairo_surface_status(b->sup) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(b->sup); free(b); return NULL; }
+    cairo_surface_flush(b->sup);
+    unsigned char *d = cairo_image_surface_get_data(b->sup);
+    const int passo = cairo_image_surface_get_stride(b->sup);
+    for (int y = 0; y < h; y++) memcpy(d + y * passo, px + y * w, (size_t)w * 4);
+    cairo_surface_mark_dirty(b->sup);
+    wlr_buffer_init(&b->base, &bc_impl, w, h);
+    return &b->base;
+}
+
+static void sombra_pecas(struct servidor *s) {
+    for (int i = 0; i < 8; i++) if (s->sombra_peca[i]) { wlr_buffer_drop(s->sombra_peca[i]); s->sombra_peca[i] = NULL; }
+    const int r = s->ef.sombra_r;
+    if (r <= 0) return;
+    const int N = 4 * r;
+    uint32_t *img = calloc((size_t)N * N, 4);
+    if (!img) return;
+    const double sig = r / 2.0;
+    for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++) {
+            const double cx = x + 0.5, cy = y + 0.5;
+            const double dx = cx < r ? r - cx : (cx > 3 * r ? cx - 3 * r : 0);
+            const double dy = cy < r ? r - cy : (cy > 3 * r ? cy - 3 * r : 0);
+            const double d2 = dx * dx + dy * dy;
+            const double a = s->ef.sombra_a * exp(-d2 / (2 * sig * sig));
+            const uint32_t al = (uint32_t)lround(fmin(1, a) * 255);
+            img[y * N + x] = al << 24;                  /* preto, pré-multiplicado */
+        }
+    /* cantos 2r×2r; lados: a coluna (ou linha) do meio repetida em LADO_PECA px, para que, ao esticar, o filtro
+       só veja vizinhos iguais (com 1 px, o pixman misturava com o transparente de fora e a sombra ficava aos bocados) */
+    const int caixas[8][4] = { {0, 0, 2 * r, 2 * r}, {2 * r, 0, 2 * r, 2 * r}, {0, 2 * r, 2 * r, 2 * r}, {2 * r, 2 * r, 2 * r, 2 * r},
+                               {2 * r, 0, 1, 2 * r}, {2 * r, 2 * r, 1, 2 * r}, {0, 2 * r, 2 * r, 1}, {2 * r, 2 * r, 2 * r, 1} };
+    for (int i = 0; i < 8; i++) {
+        const int x0 = caixas[i][0], y0 = caixas[i][1];
+        const int w = caixas[i][2] == 1 ? LADO_PECA : caixas[i][2], h = caixas[i][3] == 1 ? LADO_PECA : caixas[i][3];
+        uint32_t *p = malloc((size_t)w * h * 4);
+        if (!p) continue;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                p[y * w + x] = img[(y0 + (caixas[i][3] == 1 ? 0 : y)) * N + x0 + (caixas[i][2] == 1 ? 0 : x)];
+        s->sombra_peca[i] = buffer_pixels(w, h, p);
+        free(p);
+    }
+    free(img);
+}
+
+/* o texto de uma chave do supernova.json ("abrir": "zoom" ou "velocidade": "1") */
+static bool json_valor(const char *t, const char *chave, char *out, size_t n) {
+    char k[64];
+    snprintf(k, sizeof k, "\"%s\"", chave);
+    const char *p = strstr(t, k);
+    if (!p) return false;
+    p = strchr(p + strlen(k), ':');
+    if (!p) return false;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '"') p++;
+    size_t i = 0;
+    while (*p && *p != '"' && *p != ',' && *p != '}' && i + 1 < n) out[i++] = *p++;
+    out[i] = 0;
+    return i > 0;
+}
+
+static void pedir_quadros(struct servidor *s) {
+    struct monitor *m;
+    wl_list_for_each(m, &s->monitores, link) wlr_output_schedule_frame(m->wlr_output);
+}
+
+static void ler_efeitos(struct servidor *s) {
+    struct efeitos e = { .abrir = 1, .minimizar = 1, .sombra_r = 18, .sombra_a = 0.42, .transp = 1, .foco = 0, .vel = 1 };
+    char p[1024], t[4096] = "", v[64];
+    snprintf(p, sizeof p, "%s/.config/carinaeos/supernova.json", getenv("HOME") ? getenv("HOME") : "");
+    FILE *f = fopen(p, "r");
+    if (f) { const size_t n = fread(t, 1, sizeof t - 1, f); t[n] = 0; fclose(f); }
+    if (json_valor(t, "abrir", v, sizeof v))
+        e.abrir = !strcmp(v, "nada") ? 0 : !strcmp(v, "tresd") ? 2 : 1;          /* zoom/supernova: desvanecer */
+    if (json_valor(t, "minimizar", v, sizeof v))
+        e.minimizar = !strcmp(v, "nada") ? 0 : !strcmp(v, "lampada") ? 2 : 1;    /* encolher: desvanecer */
+    if (json_valor(t, "sombra", v, sizeof v)) {
+        if (!strcmp(v, "ShadowNone")) e.sombra_r = 0;
+        else if (!strcmp(v, "ShadowSmall")) { e.sombra_r = 10; e.sombra_a = 0.30; }
+        else if (!strcmp(v, "ShadowLarge")) { e.sombra_r = 26; e.sombra_a = 0.50; }
+        else if (!strcmp(v, "ShadowVeryLarge")) { e.sombra_r = 38; e.sombra_a = 0.58; }
+    }
+    if (json_valor(t, "transparencia", v, sizeof v)) { const double x = atof(v) / 100.0; if (x >= 0.5 && x <= 1) e.transp = x; }
+    if (json_valor(t, "foco", v, sizeof v)) { const double x = strcmp(v, "nao") ? atof(v) / 100.0 : 0; if (x >= 0 && x <= 0.6) e.foco = x; }
+    if (json_valor(t, "velocidade", v, sizeof v)) { const double x = atof(v); if (x >= 0 && x <= 3) e.vel = x; }
+    const bool nova_sombra = e.sombra_r != s->ef.sombra_r || e.sombra_a != s->ef.sombra_a;
+    s->ef = e;
+    if (nova_sombra || !s->sombra_peca[0]) {
+        sombra_pecas(s);
+        struct janela *j;
+        wl_list_for_each(j, &s->janelas, link)
+            if (j->sombra) { wlr_scene_node_destroy(&j->sombra->node); j->sombra = NULL; }
+    }
+    if (!s->preto) { const uint32_t px = 0xff000000u; s->preto = buffer_pixels(1, 1, &px); }
+    wlr_log(WLR_INFO, NOME ": efeitos: abrir %d, minimizar %d, sombra %d, transparência %.2f, foco %.2f, velocidade %.2f",
+            e.abrir, e.minimizar, e.sombra_r, e.transp, e.foco, e.vel);
+    pedir_quadros(s);
+}
+
+static double suave_saida(double p) { p = p < 0 ? 0 : p > 1 ? 1 : p; return 1 - (1 - p) * (1 - p) * (1 - p); }
+
+static void anim_comecar(struct janela *j, int tipo) {
+    struct servidor *s = j->s;
+    if (s->ef.vel <= 0 || (tipo == ANIM_ABRIR && !s->ef.abrir) || (tipo != ANIM_ABRIR && !s->ef.minimizar)) {
+        j->anim = ANIM_NADA;
+        return;
+    }
+    j->anim = tipo;
+    j->anim_ini = agora_ms();
+    const double base = tipo == ANIM_ABRIR ? (s->ef.abrir == 2 ? 0.26 : 0.18) : (s->ef.minimizar == 2 ? 0.30 : 0.22);
+    j->anim_dur = base * s->ef.vel * 1000.0;
+    pedir_quadros(s);
+}
+
+struct ef_dados { struct janela *j; float alfa; };
+
+static void ef_opacidade(struct wlr_scene_buffer *b, int sx, int sy, void *dados) {
+    (void)sx; (void)sy;
+    struct ef_dados *d = dados;
+    if (b == d->j->escuro || (d->j->sombra && b->node.parent == d->j->sombra)) return;
+    wlr_scene_buffer_set_opacity(b, d->alfa);
+}
+
+/* aplica os efeitos a uma janela; devolve verdade se ainda há animação a correr */
+static bool efeitos_janela(struct janela *j, uint64_t agora) {
+    struct servidor *s = j->s;
+    if (!j->arvore || !j->mapeada || e_teclado_virtual(j)) return false;
+    double v = 1;                       /* 0 = invisível .. 1 = normal */
+    int desce = 0;                      /* deslocamento para baixo */
+    bool corre = false;
+    const struct wlr_box g = geometria(j);
+    const int lado = margem_lado(j), topo = margem_topo(j);
+    const int W = g.width + 2 * lado, H = g.height + topo + lado;
+    if (j->anim) {
+        const double p = j->anim_dur > 0 ? (double)(agora - j->anim_ini) / j->anim_dur : 1;
+        const double e = suave_saida(p);
+        v = j->anim == ANIM_MIN ? 1 - e : e;
+        if (j->anim == ANIM_ABRIR && s->ef.abrir == 2) desce = (int)lround((1 - v) * 36);
+        if (j->anim != ANIM_ABRIR && s->ef.minimizar == 2) desce = (int)lround((1 - v) * H * 0.55);
+        if (p >= 1) {
+            const int era = j->anim;
+            j->anim = ANIM_NADA;
+            v = era == ANIM_MIN ? 0 : 1;
+            desce = 0;
+            if (era == ANIM_MIN) atualizar_visivel(j);   /* acabou de descer: agora sim, escondida */
+        } else corre = true;
+    }
+    if (j->minimizada && !j->anim) return false;
+    /* a minimizar: fica à frente até acabar (senão a janela que recebeu o foco tapava a animação) */
+    if (j->anim == ANIM_MIN) wlr_scene_node_raise_to_top(&j->arvore->node);
+    wlr_scene_node_set_position(&j->arvore->node, j->x - lado, j->y - topo + desce);
+    const bool ativa = janela_ativa(j) || j->ecra_inteiro;
+    const float alfa = (float)(v * (ativa ? 1.0 : s->ef.transp));
+    struct ef_dados d = { j, alfa < 0 ? 0 : alfa > 1 ? 1 : alfa };
+    wlr_scene_node_for_each_buffer(&j->arvore->node, ef_opacidade, &d);
+
+    /* a sombra: só nas janelas com a nossa moldura (as outras desenham a sua), nunca maximizadas/ecrã inteiro */
+    const int r = s->ef.sombra_r;
+    const bool com_sombra = r > 0 && j->decorada && !j->maximizada && !j->ecra_inteiro && W > 2 * r && H > 2 * r
+                            && s->sombra_peca[0];
+    if (com_sombra && !j->sombra) {
+        j->sombra = wlr_scene_tree_create(j->arvore);
+        for (int i = 0; i < 8; i++) {
+            j->sombra_b[i] = wlr_scene_buffer_create(j->sombra, s->sombra_peca[i]);
+            if (!j->sombra_b[i]) continue;
+            j->sombra_b[i]->point_accepts_input = nao_aceita;
+            if (i >= 4) {                       /* lados: só o meio da faixa repetida */
+                const struct wlr_fbox meio = i < 6 ? (struct wlr_fbox){ LADO_PECA / 4.0, 0, LADO_PECA / 2.0, 2.0 * r }
+                                                   : (struct wlr_fbox){ 0, LADO_PECA / 4.0, 2.0 * r, LADO_PECA / 2.0 };
+                wlr_scene_buffer_set_source_box(j->sombra_b[i], &meio);
+            }
+        }
+    }
+    if (j->sombra) {
+        wlr_scene_node_set_enabled(&j->sombra->node, com_sombra);
+        if (com_sombra) {
+            wlr_scene_node_lower_to_bottom(&j->sombra->node);
+            const int off = (int)lround(r * 0.35);
+            const int pos[8][4] = { {-r, -r + off, 2 * r, 2 * r}, {W - r, -r + off, 2 * r, 2 * r},
+                                    {-r, H - r + off, 2 * r, 2 * r}, {W - r, H - r + off, 2 * r, 2 * r},
+                                    {r, -r + off, W - 2 * r, 2 * r}, {r, H - r + off, W - 2 * r, 2 * r},
+                                    {-r, r + off, 2 * r, H - 2 * r}, {W - r, r + off, 2 * r, H - 2 * r} };
+            const float as = (float)(v * (ativa ? 1.0 : 0.75));
+            for (int i = 0; i < 8; i++) {
+                if (!j->sombra_b[i]) continue;
+                wlr_scene_node_set_position(&j->sombra_b[i]->node, pos[i][0], pos[i][1]);
+                wlr_scene_buffer_set_dest_size(j->sombra_b[i], pos[i][2], pos[i][3]);
+                wlr_scene_buffer_set_opacity(j->sombra_b[i], as < 0 ? 0 : as > 1 ? 1 : as);
+            }
+        }
+    }
+    /* o foco estelar: as janelas de trás com um véu escuro */
+    const bool com_veu = s->ef.foco > 0 && !ativa && s->preto && W > 0 && H > 0;
+    if (com_veu && !j->escuro) {
+        j->escuro = wlr_scene_buffer_create(j->arvore, s->preto);
+        if (j->escuro) j->escuro->point_accepts_input = nao_aceita;
+    }
+    if (j->escuro) {
+        wlr_scene_node_set_enabled(&j->escuro->node, com_veu);
+        if (com_veu) {
+            wlr_scene_node_raise_to_top(&j->escuro->node);
+            wlr_scene_node_set_position(&j->escuro->node, 0, 0);
+            wlr_scene_buffer_set_dest_size(j->escuro, W, H);
+            const float a = (float)(v * s->ef.foco);
+            wlr_scene_buffer_set_opacity(j->escuro, a < 0 ? 0 : a > 1 ? 1 : a);
+        }
+    }
+    return corre;
+}
+
+/* ---- fechar: uma cópia do último desenho da janela, que desvanece (ou desce) e desaparece ---- */
+struct fantasma {
+    struct wl_list link;
+    struct wlr_scene_tree *arv;
+    int x, y;
+    uint64_t ini;
+    double dur;
+    bool voar;
+};
+struct copiar_dados { struct wlr_scene_tree *destino; struct janela *j; int ox, oy; };
+
+static void copiar_buffer(struct wlr_scene_buffer *b, int sx, int sy, void *dados) {
+    struct copiar_dados *d = dados;
+    if (!b->buffer || b == d->j->escuro || (d->j->sombra && b->node.parent == d->j->sombra)) return;
+    struct wlr_scene_buffer *c = wlr_scene_buffer_create(d->destino, b->buffer);
+    if (!c) return;
+    c->point_accepts_input = nao_aceita;
+    wlr_scene_node_set_position(&c->node, sx - d->ox, sy - d->oy);
+    wlr_scene_buffer_set_dest_size(c, b->dst_width ? b->dst_width : b->buffer->width,
+                                   b->dst_height ? b->dst_height : b->buffer->height);
+    wlr_scene_buffer_set_source_box(c, &b->src_box);
+    wlr_scene_buffer_set_transform(c, b->transform);
+}
+
+/* como wlr_scene_node_for_each_buffer, mas também nos nós já desligados: ao fechar, o wlroots desliga a
+   superfície da app ANTES de nós sabermos, e o desenho dela ficava de fora da cópia */
+static void copiar_arvore(struct wlr_scene_node *n, int lx, int ly, struct copiar_dados *d) {
+    lx += n->x; ly += n->y;
+    if (n->type == WLR_SCENE_NODE_BUFFER) {
+        copiar_buffer(wlr_scene_buffer_from_node(n), lx, ly, d);
+        return;
+    }
+    if (n->type != WLR_SCENE_NODE_TREE) return;
+    struct wlr_scene_tree *t = wlr_scene_tree_from_node(n);
+    struct wlr_scene_node *c;
+    wl_list_for_each(c, &t->children, link) copiar_arvore(c, lx, ly, d);
+}
+
+static void fantasma_criar(struct janela *j) {
+    struct servidor *s = j->s;
+    if (s->ef.vel <= 0 || !s->ef.abrir || !j->arvore || !j->arvore->node.enabled || j->minimizada) return;
+    struct fantasma *f = calloc(1, sizeof(*f));
+    if (!f) return;
+    int ax, ay;
+    wlr_scene_node_coords(&j->arvore->node, &ax, &ay);
+    f->arv = wlr_scene_tree_create(j->arvore->node.parent);
+    if (!f->arv) { free(f); return; }
+    wlr_scene_node_place_above(&f->arv->node, &j->arvore->node);
+    f->x = j->arvore->node.x; f->y = j->arvore->node.y;
+    wlr_scene_node_set_position(&f->arv->node, f->x, f->y);
+    struct copiar_dados d = { f->arv, j, ax, ay };
+    copiar_arvore(&j->arvore->node, ax - j->arvore->node.x, ay - j->arvore->node.y, &d);
+    f->ini = agora_ms();
+    f->voar = s->ef.abrir == 2;
+    f->dur = (f->voar ? 0.22 : 0.15) * s->ef.vel * 1000.0;
+    wl_list_insert(&s->fantasmas, &f->link);
+    pedir_quadros(s);
+}
+
+static void fantasma_opacidade(struct wlr_scene_buffer *b, int sx, int sy, void *dados) {
+    (void)sx; (void)sy;
+    wlr_scene_buffer_set_opacity(b, *(float *)dados);
+}
+
+static void efeitos_quadro(struct servidor *s) {
+    const uint64_t agora = agora_ms();
+    bool corre = false;
+    struct janela *j;
+    wl_list_for_each(j, &s->janelas, link) corre |= efeitos_janela(j, agora);
+    struct fantasma *f, *t;
+    wl_list_for_each_safe(f, t, &s->fantasmas, link) {
+        const double p = f->dur > 0 ? (double)(agora - f->ini) / f->dur : 1;
+        if (p >= 1) { wlr_scene_node_destroy(&f->arv->node); wl_list_remove(&f->link); free(f); continue; }
+        wlr_scene_node_raise_to_top(&f->arv->node);     /* a janela que fica por baixo é levantada pelo foco */
+        float a = (float)(1 - suave_saida(p));
+        wlr_scene_node_for_each_buffer(&f->arv->node, fantasma_opacidade, &a);
+        if (f->voar) wlr_scene_node_set_position(&f->arv->node, f->x, f->y + (int)lround((1 - a) * 36));
+        corre = true;
+    }
+    if (corre) pedir_quadros(s);
+}
+
 static void monitor_frame(struct wl_listener *l, void *data) {
     (void)data;
     struct monitor *m = wl_container_of(l, m, frame);
+    efeitos_quadro(m->s);
     struct wlr_scene_output *so = wlr_scene_get_scene_output(m->s->cena, m->wlr_output);
     if (!so) return;                   /* desligado nas Telas */
     if (m->gama_pendente) {
@@ -2110,6 +2711,63 @@ static void backend_destruido(struct wl_listener *l, void *data) {
     wl_display_terminate(s->display);
 }
 
+
+/* --- a tela virtual (o S20) encostada ao monitor pedido (14/12) ---
+   Os monitores sem posição guardada estão em posição «automática»: o wlroots arruma-os em fila à direita de
+   todos os que têm posição fixa. Ao pôr a tela virtual numa posição fixa, os automáticos saltavam para a direita
+   dela (a Hisense saía de baixo do S20 e as três telas ficavam lado a lado). Por isso: primeiro os automáticos
+   ficam fixos onde estão; depois a tela virtual vai para cima (baixo/esquerda) do monitor pedido, ao centro.
+   Chama-se ao criar a tela virtual, quando se liga outro monitor e depois de as Telas mudarem a disposição. */
+static struct wlr_output_layout_output *colocar_virtual(struct servidor *s, struct wlr_output *o) {
+    if (!o || !s->virtual_lado || s->virtual_lado == 'd') return NULL;
+    struct monitor *m;
+    wl_list_for_each(m, &s->monitores, link) {
+        struct wlr_output *mo = m->wlr_output;
+        if (mo == o || wlr_output_is_headless(mo)) continue;
+        struct wlr_output_layout_output *l = wlr_output_layout_get(s->layout, mo);
+        if (l && l->auto_configured) wlr_output_layout_add(s->layout, mo, l->x, l->y);
+    }
+    struct monitor *ref = s->virtual_junto[0] ? monitor_por_nome(s, s->virtual_junto) : NULL;
+    if (ref && !wlr_output_layout_get(s->layout, ref->wlr_output)) ref = NULL;   /* desligado nas Telas */
+    struct wlr_box tudo = {0};
+    if (ref) {
+        wlr_output_layout_get_box(s->layout, ref->wlr_output, &tudo);
+    } else {
+        /* sem monitor pedido: a caixa de todos os monitores de verdade (sem a própria tela virtual) */
+        bool primeiro = true;
+        wl_list_for_each(m, &s->monitores, link) {
+            if (wlr_output_is_headless(m->wlr_output)) continue;
+            struct wlr_box b;
+            wlr_output_layout_get_box(s->layout, m->wlr_output, &b);
+            if (wlr_box_empty(&b)) continue;
+            if (primeiro) { tudo = b; primeiro = false; continue; }
+            int x2 = tudo.x + tudo.width > b.x + b.width ? tudo.x + tudo.width : b.x + b.width;
+            int y2 = tudo.y + tudo.height > b.y + b.height ? tudo.y + tudo.height : b.y + b.height;
+            if (b.x < tudo.x) tudo.x = b.x;
+            if (b.y < tudo.y) tudo.y = b.y;
+            tudo.width = x2 - tudo.x; tudo.height = y2 - tudo.y;
+        }
+    }
+    const float e = s->virtual_escala > 0 ? s->virtual_escala : 2.0f;
+    const int lw = (int)(o->width / e + 0.5f), lh = (int)(o->height / e + 0.5f);
+    int x = tudo.x + (tudo.width - lw) / 2, y = tudo.y + (tudo.height - lh) / 2;
+    if (s->virtual_lado == 'c') y = tudo.y - lh;
+    else if (s->virtual_lado == 'b') y = tudo.y + tudo.height;
+    else if (s->virtual_lado == 'e') x = tudo.x - lw;
+    wlr_log(WLR_INFO, NOME ": tela virtual %s em %d,%d (%s de %s)", o->name, x, y,
+            s->virtual_lado == 'c' ? "em cima" : s->virtual_lado == 'b' ? "em baixo" : "à esquerda",
+            ref ? ref->wlr_output->name : "todos os monitores");
+    return wlr_output_layout_add(s->layout, o, x, y);
+}
+
+/* a tela virtual que já existe (se houver) volta a encostar-se ao monitor pedido */
+static void recolocar_virtual(struct servidor *s) {
+    struct monitor *m;
+    wl_list_for_each(m, &s->monitores, link)
+        if (wlr_output_is_headless(m->wlr_output) && wlr_output_layout_get(s->layout, m->wlr_output))
+            colocar_virtual(s, m->wlr_output);
+}
+
 static void novo_monitor(struct wl_listener *l, void *data) {
     struct servidor *s = wl_container_of(l, s, novo_monitor);
     struct wlr_output *o = data;
@@ -2118,7 +2776,13 @@ static void novo_monitor(struct wl_listener *l, void *data) {
     wlr_output_state_init(&st);
     wlr_output_state_set_enabled(&st, true);
     struct wlr_output_mode *modo = wlr_output_preferred_mode(o);
-    if (modo) {
+    const bool virtual = wlr_output_is_headless(o);
+    if (virtual) {
+        /* tela virtual (o telemóvel): o tamanho e a escala pedidos no comando tela-virtual */
+        wlr_output_state_set_custom_mode(&st, s->virtual_w > 0 ? s->virtual_w : 2400,
+                                         s->virtual_h > 0 ? s->virtual_h : 1080, 60000);
+        wlr_output_state_set_scale(&st, s->virtual_escala > 0 ? s->virtual_escala : 2.0f);
+    } else if (modo) {
         wlr_output_state_set_mode(&st, modo);
     } else {
         /* dentro de uma janela não há "modos": usamos o tamanho pedido (--tamanho LxA) */
@@ -2144,12 +2808,15 @@ static void novo_monitor(struct wl_listener *l, void *data) {
     wl_signal_add(&o->events.destroy, &m->destruir);
     wl_list_insert(&s->monitores, &m->link);
 
-    struct wlr_output_layout_output *lo = wlr_output_layout_add_auto(s->layout, o);
+    struct wlr_output_layout_output *lo = virtual ? colocar_virtual(s, o) : NULL;
+    if (!lo) lo = wlr_output_layout_add_auto(s->layout, o);
     struct wlr_scene_output *so = wlr_scene_output_create(s->cena, o);
     wlr_scene_output_layout_add_output(s->cena_layout, lo, so);
     wlr_log(WLR_INFO, NOME ": monitor %s ligado (%dx%d)", o->name, o->width, o->height);
     /* ligou-se outro monitor com a sessão a correr: a disposição guardada nas Telas (se houver) */
-    if (s->a_correr && m->link.next != &s->monitores) correr("sleep 1; carinae-telas-wl --aplicar");
+    /* (a tela virtual não: as Telas não a conhecem e podiam desligá-la; fica à direita, onde o add_auto a pôs) */
+    if (s->a_correr && !virtual && m->link.next != &s->monitores) correr("sleep 1; carinae-telas-wl --aplicar");
+    if (!virtual) recolocar_virtual(s);      /* o S20 continua em cima do monitor dele */
 }
 
 /* ---- decorações: as apps que aceitam ficam com a moldura do CarinaeOS --------------------------- */
@@ -2228,6 +2895,7 @@ static void janela_map(struct wl_listener *l, void *data) {
     struct janela *j = wl_container_of(l, j, map);
     struct servidor *s = j->s;
     j->mapeada = true;
+    janela_apareceu(s, j->xdg ? j->xdg->base->surface : (j->xs ? j->xs->surface : NULL));
     if (j->menu) {
         /* menus e dicas das apps X11: onde a app pediu, por cima de tudo, sem moldura */
         wlr_scene_node_set_enabled(&j->arvore->node, true);
@@ -2273,6 +2941,7 @@ static void janela_map(struct wl_listener *l, void *data) {
     else if (j->xdg && j->xdg->requested.maximized) maximizar(j, true);
     desenhar_moldura(j);
     focar(j);
+    anim_comecar(j, ANIM_ABRIR);
     /* entra na lista de tarefas (as janelas filhas, como os diálogos, não) */
     if (!(j->xdg && j->xdg->parent)) tarefas_abrir(j);
 }
@@ -2285,7 +2954,9 @@ static void janela_unmap(struct wl_listener *l, void *data) {
     if (j == s->sob_rato) s->sob_rato = NULL;
     if (j == s->ultimo_clique_janela) s->ultimo_clique_janela = NULL;
     if (!j->mapeada) return;
+    if (!j->menu && !j->shell && j->na_lista && !e_teclado_virtual(j)) fantasma_criar(j);
     j->mapeada = false;
+    j->anim = ANIM_NADA;
     wlr_scene_node_set_enabled(&j->arvore->node, false);   /* a moldura sai com a janela */
     if (j->menu) return;
     if (j->shell) {
@@ -2899,6 +3570,66 @@ static uint32_t j_pid(struct janela *j) {
     return (uint32_t)pid;
 }
 
+/* ---- vir para a frente: avisos e pedidos dos apps (xdg-activation) ---------------------------------- */
+static struct janela *janela_da_superficie(struct servidor *s, struct wlr_surface *sup) {
+    struct janela *j;
+    if (!sup) return NULL;
+    wl_list_for_each(j, &s->janelas, link) if (j_superficie(j) == sup) return j;
+    return NULL;
+}
+
+/* um app pede para a sua janela vir para a frente. Só deixamos (nada de roubar o foco a meio de uma frase):
+   - logo a seguir a um clique num aviso desse app (a Aurora avisa-nos: «permitir-ativar»), ou
+   - quando o pedido nasceu de um clique/tecla na janela que estava em uso (ex.: um link no terminal abre o browser) */
+static void pedido_ativar(struct wl_listener *l, void *data) {
+    struct servidor *s = wl_container_of(l, s, pedido_ativar);
+    struct wlr_xdg_activation_v1_request_activate_event *ev = data;
+    struct janela *j = janela_da_superficie(s, ev->surface);
+    if (!j || !j->mapeada || j->menu || j->shell) return;
+    bool pode = agora_ms() < s->ativar_ate;
+    struct wlr_surface *em_uso = s->seat->keyboard_state.focused_surface;
+    if (!pode && ev->token && ev->token->seat && ev->token->surface && em_uso &&
+        wl_resource_get_client(em_uso->resource) == wl_resource_get_client(ev->token->surface->resource))
+        pode = true;
+    if (pode) focar(j);
+    else wlr_log(WLR_DEBUG, NOME ": um app pediu para vir para a frente sem clique: ficou onde estava");
+}
+
+/* só as letras e os números, em minúsculas («Google Chrome» e «google-chrome» ficam iguais) */
+static void so_letras(const char *de, char *para, size_t n) {
+    size_t k = 0;
+    for (; de && *de && k + 1 < n; de++)
+        if (isalnum((unsigned char)*de)) para[k++] = (char)tolower((unsigned char)*de);
+    para[k] = 0;
+}
+
+static bool janela_do_app(struct janela *j, char **nomes, int n) {
+    char id[256];
+    so_letras(j_app_id(j), id, sizeof id);
+    if (!id[0]) return false;
+    for (int i = 0; i < n; i++) {
+        char c[256];
+        so_letras(nomes[i], c, sizeof c);
+        if (!c[0]) continue;
+        if (!strcmp(id, c) || (strlen(c) >= 4 && strstr(id, c)) || (strlen(id) >= 4 && strstr(c, id))) return true;
+    }
+    return false;
+}
+
+/* «focar-app nome…»: traz para a frente a janela mais recente desse app (mesmo minimizada ou noutra área).
+   Se a janela em uso já é desse app (o próprio app já veio para a frente), não mexe. */
+static bool focar_app(struct servidor *s, char **nomes, int n) {
+    struct janela *ativa = NULL, *j;
+    struct wlr_surface *em_uso = s->seat->keyboard_state.focused_surface;
+    wl_list_for_each(j, &s->janelas, link) if (em_uso && j_superficie(j) == em_uso) { ativa = j; break; }
+    if (ativa && janela_do_app(ativa, nomes, n)) return true;
+    wl_list_for_each(j, &s->janelas, link) {
+        if (!j->mapeada || j->menu || j->shell || e_teclado_virtual(j)) continue;
+        if (janela_do_app(j, nomes, n)) { focar(j); return true; }
+    }
+    return false;
+}
+
 static uint32_t estado_tarefa(struct janela *j) {
     uint32_t e = 0;
     if (janela_ativa(j) && !j->s->mesa && j->area == j->s->area) e |= CARINAE_TASK_V1_STATE_ACTIVE;
@@ -3387,6 +4118,55 @@ static void executar_comando(struct servidor *s, char *linha, char *resposta, si
     else if (!strcmp(palavras[0], "encaixar-esq")) { if (ativa) encaixar(ativa, ENCAIXE_ESQ); }
     else if (!strcmp(palavras[0], "encaixar-dir")) { if (ativa) encaixar(ativa, ENCAIXE_DIR); }
     else if (!strcmp(palavras[0], "maximizar")) { if (ativa) maximizar(ativa, !ativa->maximizada); }
+    else if (!strcmp(palavras[0], "a-abrir")) comecar_abrir(s, NULL, 8000);
+    else if (!strcmp(palavras[0], "permitir-ativar")) s->ativar_ate = agora_ms() + 6000;
+    else if (!strcmp(palavras[0], "focar-app") && k >= 2) {
+        if (!focar_app(s, palavras + 1, k - 1)) snprintf(resposta, n, "erro: nenhuma janela desse app\n");
+    }
+    else if (!strcmp(palavras[0], "area-util")) {
+        /* para o editor de zonas: o monitor do rato e a sua área útil (sem a barra de cima nem a Dock) */
+        struct wlr_box m, u;
+        if (!caixa_monitor(s, s->cursor->x, s->cursor->y, &m)) snprintf(resposta, n, "erro: sem monitor\n");
+        else {
+            u = m;
+            caixa_util(s, &u);
+            snprintf(resposta, n, "ok %d %d %d %d %d %d %d %d\n", m.x, m.y, m.width, m.height, u.x, u.y, u.width, u.height);
+        }
+    }
+    else if (!strcmp(palavras[0], "tela-virtual")) {
+        /* tela-virtual [LxA] [escala] [cima|baixo|esquerda|direita]: um monitor novo, que o wayvnc mostra no
+           telemóvel (wayvnc -o HEADLESS-1). Por omissão o S20 deitado: 2400x1080, escala 2, em cima. */
+        int w = 2400, h = 1080;
+        float e = 2.0f;
+        char lado = 'c';
+        if (k >= 2 && sscanf(palavras[1], "%dx%d", &w, &h) != 2) w = 0;
+        if (k >= 3) e = (float)atof(palavras[2]);
+        if (k >= 4) lado = strchr("cbed", palavras[3][0]) ? palavras[3][0] : 0;
+        if (!lado) w = 0;
+        snprintf(s->virtual_junto, sizeof s->virtual_junto, "%s", k >= 5 ? palavras[4] : "");
+        if (k >= 5 && !monitor_por_nome(s, palavras[4])) { w = 0; }
+        if (!s->headless) snprintf(resposta, n, "erro: esta sessão não tem telas virtuais\n");
+        else if (w < 320 || h < 240 || w > 8192 || h > 8192 || e < 0.5f || e > 4.0f)
+            snprintf(resposta, n, "erro: use tela-virtual LxA [escala] [cima|baixo|esquerda|direita] [MONITOR] (ex.: tela-virtual 2400x1080 2 cima HDMI-A-2)\n");
+        else {
+            s->virtual_w = w; s->virtual_h = h; s->virtual_escala = e; s->virtual_lado = lado;
+            struct wlr_output *o = wlr_headless_add_output(s->headless, (unsigned)w, (unsigned)h);
+            if (!o) snprintf(resposta, n, "erro: o wlroots não criou a tela virtual\n");
+            else snprintf(resposta, n, "ok %s\n", o->name);
+        }
+    }
+    else if (!strcmp(palavras[0], "tela-virtual-fechar")) {
+        /* fecha as telas virtuais (ou só a indicada: tela-virtual-fechar HEADLESS-1) */
+        struct monitor *m, *tmp;
+        int fechadas = 0;
+        wl_list_for_each_safe(m, tmp, &s->monitores, link) {
+            if (!wlr_output_is_headless(m->wlr_output)) continue;
+            if (k >= 2 && strcmp(m->wlr_output->name, palavras[1])) continue;
+            wlr_output_destroy(m->wlr_output);
+            fechadas++;
+        }
+        if (!fechadas) snprintf(resposta, n, "erro: não há telas virtuais abertas\n");
+    }
     else if (!strcmp(palavras[0], "gama") && k == 5) {
         for (int i = 0; i < 4; ++i) {
             const double v = atof(palavras[i + 1]);
@@ -3395,7 +4175,7 @@ static void executar_comando(struct servidor *s, char *linha, char *resposta, si
         }
         struct monitor *m;
         wl_list_for_each(m, &s->monitores, link) aplicar_gama(s, m->wlr_output);
-    } else snprintf(resposta, n, "erro: não conheço \"%s\" (colar, encaixar-esq, encaixar-dir, maximizar, gama V A Z BRILHO)\n", palavras[0]);
+    } else snprintf(resposta, n, "erro: não conheço \"%s\" (colar, encaixar-esq, encaixar-dir, maximizar, a-abrir, tela-virtual, tela-virtual-fechar, gama V A Z BRILHO)\n", palavras[0]);
 }
 
 static int comando_chegou(int fd, uint32_t mascara, void *dados) {
@@ -3621,6 +4401,76 @@ static void bloqueio_ligar(struct wl_client *c, void *dados, uint32_t versao, ui
     wl_resource_set_implementation(r, &gestor_bloqueio_impl, dados, NULL);
 }
 
+/* --- o Cofre do Documentos (06/12): as janelas abertas a partir do Cofre ficam DE FORA das capturas de ecrã e das
+   gravações (no lugar delas, um retângulo escuro). O acesso remoto (wayvnc) continua a ver tudo. Uma janela é do
+   Cofre se o processo dela estiver no grupo carinae-cofre.slice, tiver CARINAE_COFRE=1 no ambiente (as apps
+   flatpak saem do grupo, mas levam o ambiente) ou for o navegador do Cofre (perfil "carinae-cofre"). --- */
+static bool ler_proc(pid_t pid, const char *o_que, char *buf, size_t tam, size_t *lidos) {
+    char p[64];
+    snprintf(p, sizeof(p), "/proc/%d/%s", (int)pid, o_que);
+    FILE *f = fopen(p, "r");
+    if (!f) return false;
+    *lidos = fread(buf, 1, tam - 1, f);
+    fclose(f);
+    buf[*lidos] = 0;
+    return true;
+}
+
+static bool processo_do_cofre(pid_t pid) {
+    if (pid <= 1 || pid == getpid()) return false;
+    static char buf[65536];
+    size_t n = 0;
+    if (ler_proc(pid, "cgroup", buf, sizeof(buf), &n) && strstr(buf, "carinae-cofre.slice")) return true;
+    if (ler_proc(pid, "environ", buf, sizeof(buf), &n))
+        for (size_t i = 0; i < n; i += strlen(buf + i) + 1)
+            if (!strcmp(buf + i, "CARINAE_COFRE=1")) return true;
+    if (ler_proc(pid, "cmdline", buf, sizeof(buf), &n)) {
+        for (size_t i = 0; i < n; i += strlen(buf + i) + 1)
+            if (!strncmp(buf + i, "--user-data-dir=", 16) && strstr(buf + i, "/carinae-cofre")) return true;
+    }
+    return false;
+}
+
+static pid_t pid_da_janela(struct janela *j) {
+    pid_t pid = 0; uid_t uid; gid_t gid;
+    if (j->xdg && j->xdg->base && j->xdg->base->resource)
+        wl_client_get_credentials(wl_resource_get_client(j->xdg->base->resource), &pid, &uid, &gid);
+    else if (j->xs)
+        pid = j->xs->pid;
+    return pid;
+}
+
+struct escondida { struct janela *j; struct wlr_scene_rect *tapa; };
+
+/* antes de fotografar: tapa as janelas do Cofre; devolve quantas (em lista[]) */
+static int cofre_tapar(struct servidor *s, struct escondida *lista, int max) {
+    static const float escuro[4] = { 0.114f, 0.106f, 0.141f, 1.0f };
+    int n = 0;
+    struct janela *j;
+    wl_list_for_each(j, &s->janelas, link) {
+        if (n >= max) break;
+        if (!j->mapeada || j->minimizada || !j->arvore || !j->arvore->node.enabled) continue;
+        if (!processo_do_cofre(pid_da_janela(j))) continue;
+        const struct wlr_box g = geometria(j);
+        const int lado = margem_lado(j), topo = margem_topo(j);
+        struct wlr_scene_rect *r = wlr_scene_rect_create(j->arvore->node.parent, g.width + 2 * lado,
+                                                         g.height + topo + lado, escuro);
+        if (!r) continue;
+        wlr_scene_node_set_position(&r->node, j->x - lado, j->y - topo);
+        wlr_scene_node_place_above(&r->node, &j->arvore->node);
+        wlr_scene_node_set_enabled(&j->arvore->node, false);
+        lista[n++] = (struct escondida){ j, r };
+    }
+    return n;
+}
+
+static void cofre_destapar(struct escondida *lista, int n) {
+    for (int i = 0; i < n; i++) {
+        wlr_scene_node_destroy(&lista[i].tapa->node);
+        wlr_scene_node_set_enabled(&lista[i].j->arvore->node, true);
+    }
+}
+
 /* --- fotografias do ecrã (carinae-screenshot-v1): para a Captura de ecrã e a gravação de vídeo --- */
 static void fotografia_req_destruir(struct wl_client *c, struct wl_resource *r) { (void)c; wl_resource_destroy(r); }
 
@@ -3639,6 +4489,8 @@ static void fotografia_req_copiar(struct wl_client *c, struct wl_resource *r, st
         && wlr_buffer_begin_data_ptr_access(buf, WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &dados, &formato, &passo)) {
         if (formato == DRM_FORMAT_ARGB8888) {
             ok = true;
+            struct escondida tapadas[64];
+            const int ntapadas = cofre_tapar(s, tapadas, 64);
             struct monitor *m;
             wl_list_for_each(m, &s->monitores, link) {
                 struct wlr_scene_output *so = wlr_scene_get_scene_output(s->cena, m->wlr_output);
@@ -3672,6 +4524,7 @@ static void fotografia_req_copiar(struct wl_client *c, struct wl_resource *r, st
                 wlr_output_schedule_frame(m->wlr_output);
                 ok = ok && este;
             }
+            cofre_destapar(tapadas, ntapadas);
         }
         wlr_buffer_end_data_ptr_access(buf);
     }
@@ -3906,18 +4759,25 @@ static void monitores_req_aplicar(struct wl_client *c, struct wl_resource *r, ui
         alvo[i] = monitor_por_nome(s, k->nome);
         if (!alvo[i]) { ok = false; snprintf(msg, sizeof msg, "não há o monitor %s", k->nome); break; }
         struct wlr_output *o = alvo[i]->wlr_output;
-        wlr_output_state_set_enabled(&st[i], k->ligado);
-        if (!k->ligado) continue;
+        /* só se pede ao monitor o que muda (12/12): mandar outra vez o mesmo modo obrigava a placa a refazer o
+           modo ("Modesetting") em TODOS os monitores a cada Aplicar, mesmo só a mudar a posição — piscavam, e logo
+           a seguir vinham os "Atomic commit failed: Device or resource busy". A posição muda-se sem tocar na placa. */
+        if (!k->ligado) {
+            if (o->enabled) wlr_output_state_set_enabled(&st[i], false);
+            continue;
+        }
         ligados++;
+        if (!o->enabled) wlr_output_state_set_enabled(&st[i], true);
         if (!wl_list_empty(&o->modes)) {
             struct wlr_output_mode *modo = modo_mais_perto(o, k->w, k->h, k->taxa);
             if (!modo) { ok = false; snprintf(msg, sizeof msg, "o monitor %s não tem %dx%d", k->nome, k->w, k->h); break; }
-            wlr_output_state_set_mode(&st[i], modo);
-        } else {
+            if (!o->enabled || modo != o->current_mode) wlr_output_state_set_mode(&st[i], modo);
+        } else if (!o->enabled || o->width != k->w || o->height != k->h || (k->taxa > 0 && o->refresh != k->taxa)) {
             wlr_output_state_set_custom_mode(&st[i], k->w, k->h, k->taxa > 0 ? k->taxa : 0);
         }
-        wlr_output_state_set_transform(&st[i], (enum wl_output_transform)k->rot);
-        if (!wlr_output_test_state(o, &st[i])) {
+        if (!o->enabled || o->transform != (enum wl_output_transform)k->rot)
+            wlr_output_state_set_transform(&st[i], (enum wl_output_transform)k->rot);
+        if (st[i].committed && !wlr_output_test_state(o, &st[i])) {
             ok = false; snprintf(msg, sizeof msg, "o monitor %s não aceita esta configuração", k->nome);
         }
     }
@@ -3936,7 +4796,8 @@ static void monitores_req_aplicar(struct wl_client *c, struct wl_resource *r, ui
             const struct cfg_monitor *k = &p->c[i];
             struct monitor *m = alvo[i];
             struct wlr_output *o = m->wlr_output;
-            if (!wlr_output_commit_state(o, &st[i])) {
+            const bool mexe_na_placa = st[i].committed != 0;   /* falso: só muda a posição */
+            if (mexe_na_placa && !wlr_output_commit_state(o, &st[i])) {
                 ok = false; snprintf(msg, sizeof msg, "o monitor %s recusou a mudança", k->nome);
                 continue;
             }
@@ -3951,12 +4812,16 @@ static void monitores_req_aplicar(struct wl_client *c, struct wl_resource *r, ui
                     struct wlr_scene_output *so = wlr_scene_output_create(s->cena, o);
                     wlr_scene_output_layout_add_output(s->cena_layout, lo, so);
                 }
-                aplicar_gama(s, o);
+                if (mexe_na_placa) aplicar_gama(s, o);
             } else {
                 wlr_output_layout_remove(s->layout, o);
             }
-            wlr_log(WLR_INFO, NOME ": monitor %s %s", o->name, k->ligado ? "mudado" : "desligado");
+            if (mexe_na_placa)
+                wlr_log(WLR_INFO, NOME ": monitor %s %s", o->name, k->ligado ? "mudado" : "desligado");
+            else if (k->ligado)
+                wlr_log(WLR_DEBUG, NOME ": monitor %s: só a posição (%d,%d)", o->name, k->x, k->y);
         }
+        recolocar_virtual(s);        /* o S20 acompanha o monitor dele na disposição nova */
         reaplicar_reservas(s);
         recolher_janelas(s);
     }
@@ -3986,6 +4851,24 @@ static void monitores_ligar(struct wl_client *c, void *dados, uint32_t versao, u
    não pode fazer-se passar por painel nem ler os títulos das janelas dos outros */
 static bool programa_e(const struct wl_client *c, const char *programa);
 
+/* (16/12) o cliente é um processo deste utilizador com este nome (/proc/PID/comm)? Para programas cujo
+   executável não se deixa ler (com capacidades extra, como o Sunshine) */
+static bool processo_chama_se(const struct wl_client *c, const char *nome) {
+    pid_t pid = 0;
+    uid_t uid = (uid_t)-1;
+    gid_t gid;
+    wl_client_get_credentials((struct wl_client *)c, &pid, &uid, &gid);
+    if (pid <= 0 || uid != getuid()) return false;
+    char caminho[64], comm[64] = "";
+    snprintf(caminho, sizeof(caminho), "/proc/%d/comm", (int)pid);
+    FILE *f = fopen(caminho, "r");
+    if (!f) return false;
+    if (!fgets(comm, sizeof(comm), f)) comm[0] = '\0';
+    fclose(f);
+    comm[strcspn(comm, "\n")] = '\0';
+    return strcmp(comm, nome) == 0;
+}
+
 static bool filtro_globais(const struct wl_client *c, const struct wl_global *g, void *dados) {
     struct servidor *s = dados;
     if (g == s->carinae_global) return programa_e(c, "aurora-wl");
@@ -3994,7 +4877,12 @@ static bool filtro_globais(const struct wl_client *c, const struct wl_global *g,
     if (g == s->energia_global) return programa_e(c, "carinae-energia-wl");
     if (g == s->monitores_global) return programa_e(c, "carinae-monitores-wl");
     /* ver o ecrã e mexer no teclado e no rato à distância: só o wayvnc (Configurações › Acesso remoto) */
-    if (g == s->copia_global || g == s->vteclado_global || g == s->vrato_global) return programa_e(c, "wayvnc");
+    if (g == s->vteclado_global || g == s->vrato_global) return programa_e(c, "wayvnc");
+    /* (16/12) ver o ecrã: o wayvnc e o Sunshine (a tela do iPad pelo Moonlight, em vídeo H.264). O Sunshine
+       instalado tem capacidades extra (cap_sys_admin), e por isso o /proc/PID/exe dele não se deixa ler:
+       reconhece-se pelo nome do processo. O teclado e o rato do Sunshine vêm pelo uinput, não por aqui. */
+    if (g == s->copia_global || g == s->copia_ext_global || g == s->fonte_ext_global || g == s->exporta_global)
+        return programa_e(c, "wayvnc") || processo_chama_se(c, "sunshine");
     return true;
 }
 
@@ -4031,8 +4919,80 @@ static void ajuda(void) {
            "  --com-x11     ligar o Xwayland (programas antigos de X11) — desligado por omissão\n");
 }
 
+/* o tema do cursor: o mesmo das apps (gtk-cursor-theme-name do GTK 3, breeze_cursors por omissão).
+   Fica em XCURSOR_THEME/XCURSOR_SIZE para a Gravidade, o Xwayland e tudo o que ela abre usarem o mesmo.
+   Antes a Gravidade ficava sem tema (Adwaita) e as apps com o Breeze: duas setas diferentes. */
+static void valor_gtk(const char *chave, char *out, size_t n) {
+    const char *h = getenv("HOME");
+    char p[512];
+    snprintf(p, sizeof(p), "%s/.config/gtk-3.0/settings.ini", h ? h : "");
+    FILE *f = fopen(p, "r");
+    if (!f) return;
+    char linha[256];
+    const size_t lc = strlen(chave);
+    while (fgets(linha, sizeof(linha), f)) {
+        if (strncmp(linha, chave, lc) || linha[lc] != '=') continue;
+        char *v = linha + lc + 1;
+        v[strcspn(v, "\r\n")] = 0;
+        if (*v) snprintf(out, n, "%s", v);
+    }
+    fclose(f);
+}
+
+static void tema_cursor_ler(bool forcar) {
+    const char *t = getenv("XCURSOR_THEME");
+    if (forcar || !t || !*t) {
+        char nome[128] = "breeze_cursors";
+        valor_gtk("gtk-cursor-theme-name", nome, sizeof(nome));
+        setenv("XCURSOR_THEME", nome, 1);
+    }
+    const char *z = getenv("XCURSOR_SIZE");
+    if (forcar || !z || atoi(z) <= 0) {
+        char tam[16] = "24";
+        valor_gtk("gtk-cursor-theme-size", tam, sizeof(tam));
+        if (atoi(tam) <= 0) snprintf(tam, sizeof(tam), "24");
+        setenv("XCURSOR_SIZE", tam, 1);
+    }
+}
+
+static void tema_cursor(void) { tema_cursor_ler(false); }
+
+static int tamanho_cursor(void) {
+    const char *z = getenv("XCURSOR_SIZE");
+    const int t = z ? atoi(z) : 0;
+    return t > 0 ? t : 24;
+}
+
+/* O registo da sessão (13/12). Igual ao do wlroots, com duas mensagens que ele dá como ERRO e que são o
+   funcionamento normal deste PC, passadas a INFO com a explicação ao lado:
+   · "Atomic commit failed: Device or resource busy": com dois monitores na Intel, a placa às vezes diz
+     "ocupada, tenta já a seguir" enquanto o outro monitor troca de imagem; a imagem é repetida 8 ms depois
+     (monitor_repetir) e não se perde nada que se veja. Os outros erros da placa continuam a ser ERRO.
+   · "Failed to bind socket …X11-unix/X0": o ecrã :0 é do ecrã de entrada (SDDM); o Xwayland usa o seguinte. */
+static struct timespec registo_inicio;
+static void registo(enum wlr_log_importance imp, const char *fmt, va_list args) {
+    if (imp > wlr_log_get_verbosity()) return;
+    char msg[2048];
+    vsnprintf(msg, sizeof msg, fmt, args);
+    const char *nota = "";
+    if (imp == WLR_ERROR) {
+        if (strstr(msg, "Atomic commit failed: Device or resource busy")) {
+            imp = WLR_INFO; nota = " (normal: a placa estava ocupada com o outro monitor; a imagem é repetida já a seguir)";
+        } else if (strstr(msg, "Failed to bind socket") && strstr(msg, "X11-unix/X0")) {
+            imp = WLR_INFO; nota = " (normal: o :0 é do ecrã de entrada; o Xwayland usa o seguinte)";
+        }
+    }
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (!registo_inicio.tv_sec && !registo_inicio.tv_nsec) registo_inicio = t;
+    long ms = (t.tv_sec - registo_inicio.tv_sec) * 1000L + (t.tv_nsec - registo_inicio.tv_nsec) / 1000000L;
+    const char *nome = imp == WLR_ERROR ? "ERROR" : imp == WLR_INFO ? "INFO" : "DEBUG";
+    fprintf(stderr, "%02ld:%02ld:%02ld.%03ld [%s] %s%s\n", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000, nome, msg, nota);
+}
+
 int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "--enviar")) return enviar(argc, argv);
+    tema_cursor();
     struct servidor s = { 0 };
     const char *arrancar = NULL;
     bool debug = false, sem_x11 = true;   /* sem Xwayland por omissão: tudo nativo */
@@ -4059,13 +5019,22 @@ int main(int argc, char **argv) {
     if (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY")) s.aninhado = true;
     s.mod = s.aninhado ? (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT) : WLR_MODIFIER_LOGO;
 
-    wlr_log_init(debug ? WLR_DEBUG : WLR_INFO, NULL);
+    wlr_log_init(debug ? WLR_DEBUG : WLR_INFO, registo);
     signal(SIGCHLD, SIG_DFL);   /* NÃO ignorar: passava para o Xwayland e partia-o (ver correr()) */
 
     s.display = wl_display_create();
     /* na sessão própria o wlroots abre a sessão do logind (placa, teclado, rato, trocar de consola) */
     s.backend = wlr_backend_autocreate(wl_display_get_event_loop(s.display), s.aninhado ? NULL : &s.sessao);
     if (!s.backend) { wlr_log(WLR_ERROR, NOME ": não consegui abrir o ecrã (backend)"); return 1; }
+    /* telas virtuais: um backend sem placa ao lado do principal (só cria monitores quando se pede) */
+    if (wlr_backend_is_multi(s.backend)) {
+        s.headless = wlr_headless_backend_create(wl_display_get_event_loop(s.display));
+        if (s.headless && !wlr_multi_backend_add(s.backend, s.headless)) {
+            wlr_backend_destroy(s.headless);
+            s.headless = NULL;
+        }
+        if (!s.headless) wlr_log(WLR_ERROR, NOME ": sem telas virtuais (backend headless)");
+    }
     s.renderer = wlr_renderer_autocreate(s.backend);
     if (!s.renderer) { wlr_log(WLR_ERROR, NOME ": não consegui criar o desenhador (renderer)"); return 1; }
     wlr_renderer_init_wl_display(s.renderer, s.display);
@@ -4078,6 +5047,7 @@ int main(int argc, char **argv) {
 
     s.layout = wlr_output_layout_create(s.display);
     wl_list_init(&s.monitores);
+    wl_list_init(&s.fantasmas);
     s.novo_monitor.notify = novo_monitor;
     wl_signal_add(&s.backend->events.new_output, &s.novo_monitor);
 
@@ -4143,20 +5113,28 @@ int main(int argc, char **argv) {
     s.xdg_shell->ping_timeout = 3000;   /* 3 s sem responder = presa (ver janela_sem_resposta) */
     s.batida = wl_event_loop_add_timer(wl_display_get_event_loop(s.display), batida_janelas, &s);
     wl_event_source_timer_update(s.batida, BATIDA_MS);
+    s.baixar_paineis = wl_event_loop_add_timer(wl_display_get_event_loop(s.display), baixar_paineis, &s);
     s.nova_janela.notify = nova_janela;
     wl_signal_add(&s.xdg_shell->events.new_toplevel, &s.nova_janela);
     s.novo_popup.notify = novo_popup;
     wl_signal_add(&s.xdg_shell->events.new_popup, &s.novo_popup);
 
     /* as apps que aceitam ficam com a moldura do CarinaeOS (as que se desenham sozinhas ficam como são) */
+    s.ativacao = wlr_xdg_activation_v1_create(s.display);
+    s.pedido_ativar.notify = pedido_ativar;
+    wl_signal_add(&s.ativacao->events.request_activate, &s.pedido_ativar);
+
     s.decoracoes = wlr_xdg_decoration_manager_v1_create(s.display);
     s.nova_decoracao.notify = nova_decoracao;
     wl_signal_add(&s.decoracoes->events.new_toplevel_decoration, &s.nova_decoracao);
 
     s.cursor = wlr_cursor_create();
     wlr_cursor_attach_output_layout(s.cursor, s.layout);
-    s.cursores = wlr_xcursor_manager_create(getenv("XCURSOR_THEME"), 24);
+    s.cursores = wlr_xcursor_manager_create(getenv("XCURSOR_THEME"), tamanho_cursor());
     s.modo = CURSOR_NORMAL;
+    s.ocupado_relogio = wl_event_loop_add_timer(wl_display_get_event_loop(s.display), relogio_abrir, &s);
+    s.cliente_novo.notify = cliente_ligou;
+    wl_display_add_client_created_listener(s.display, &s.cliente_novo);
     s.cursor_motion.notify = cursor_motion;
     wl_signal_add(&s.cursor->events.motion, &s.cursor_motion);
     s.cursor_motion_absolute.notify = cursor_motion_absolute;
@@ -4177,6 +5155,9 @@ int main(int argc, char **argv) {
     s.seat = wlr_seat_create(s.display, "seat0");
     s.pedido_cursor.notify = pedido_cursor;
     wl_signal_add(&s.seat->events.request_set_cursor, &s.pedido_cursor);
+    s.formas = wlr_cursor_shape_manager_v1_create(s.display, 1);
+    s.pedido_forma.notify = pedido_forma;
+    wl_signal_add(&s.formas->events.request_set_shape, &s.pedido_forma);
     s.pedido_selecao.notify = pedido_selecao;
     wl_signal_add(&s.seat->events.request_set_selection, &s.pedido_selecao);
     s.pedido_arrastar.notify = pedido_arrastar;
@@ -4190,6 +5171,21 @@ int main(int argc, char **argv) {
     struct wlr_virtual_keyboard_manager_v1 *vteclados = wlr_virtual_keyboard_manager_v1_create(s.display);
     struct wlr_virtual_pointer_manager_v1 *vratos = wlr_virtual_pointer_manager_v1_create(s.display);
     if (copia) s.copia_global = copia->global;
+    /* (13/12) a mesma cópia pelo protocolo novo (ext-image-copy-capture). Este diz ao wayvnc QUAL placa usar
+       para a imagem pela placa (-g): a Intel, a que desenha. Só com o antigo, o wayvnc escolhia sozinho a
+       primeira da lista (a NVIDIA), falhava e caía — e sem o -g a Gravidade-wl copiava cada imagem da tela
+       do S20 pelo processador e ficava parada 20-55 ms. O wayvnc prefere o novo quando existe. */
+    struct wlr_ext_image_copy_capture_manager_v1 *copia_ext = wlr_ext_image_copy_capture_manager_v1_create(s.display, 1);
+    struct wlr_ext_output_image_capture_source_manager_v1 *fonte_ext =
+        wlr_ext_output_image_capture_source_manager_v1_create(s.display, 1);
+    if (copia_ext) s.copia_ext_global = copia_ext->global;
+    if (fonte_ext) s.fonte_ext_global = fonte_ext->global;
+    /* (16/12) o Sunshine (wlroots) apanha o ecrã por este: a imagem já feita, sem cópia */
+    struct wlr_export_dmabuf_manager_v1 *exporta = wlr_export_dmabuf_manager_v1_create(s.display);
+    if (exporta) {
+        s.exporta_global = exporta->global;
+        wlr_log(WLR_INFO, NOME ": captura para o Sunshine ligada (export-dmabuf)");
+    }
     if (vteclados) {
         s.vteclado_global = vteclados->global;
         s.novo_vteclado.notify = novo_vteclado;
@@ -4219,7 +5215,8 @@ int main(int argc, char **argv) {
     struct wl_event_loop *ciclo = wl_display_get_event_loop(s.display);
     wl_event_loop_add_signal(ciclo, SIGTERM, sinal_sair, s.display);
     wl_event_loop_add_signal(ciclo, SIGINT, sinal_sair, s.display);
-    vigiar_escolhas(&s);              /* o teclado.json e o rato.json mudam na hora */
+    vigiar_escolhas(&s);
+    ler_efeitos(&s);                  /* sombra, transparência, foco estelar, animações (Configurações › Janelas) */              /* o teclado.json e o rato.json mudam na hora */
 
     /* nos erros do arranque não se destrói nada: o processo acaba e o sistema limpa tudo
        (destruir aqui o backend com os sinais ainda ligados fazia o wlroots abortar) */
@@ -4252,6 +5249,14 @@ int main(int argc, char **argv) {
     wl_display_run(s.display);
 
     /* sair limpo: o wlroots 0.19 exige que se larguem os sinais antes de destruir as peças */
+    wl_list_remove(&s.cliente_novo.link);
+    {
+        struct fantasma *f, *t;
+        wl_list_for_each_safe(f, t, &s.fantasmas, link) { wl_list_remove(&f->link); free(f); }
+    }
+    for (int i = 0; i < 16; i++)
+        if (s.abrir[i].usado && s.abrir[i].c) { wl_list_remove(&s.abrir[i].fim.link); s.abrir[i].usado = false; }
+    if (s.ocupado_relogio) { wl_event_source_remove(s.ocupado_relogio); s.ocupado_relogio = NULL; }
     if (s.xwayland) {
         wl_list_remove(&s.xwayland_pronto.link);
         wl_list_remove(&s.nova_janela_x.link);
@@ -4265,15 +5270,18 @@ int main(int argc, char **argv) {
     wl_global_destroy(s.monitores_global);
     wl_list_remove(&s.nova_inibicao.link);
     wl_event_source_remove(s.relancar);
+    wl_event_source_remove(s.baixar_paineis);
     wl_list_remove(&s.nova_janela.link);
     wl_list_remove(&s.novo_popup.link);
     wl_list_remove(&s.nova_decoracao.link);
+    wl_list_remove(&s.pedido_ativar.link);
     wl_list_remove(&s.cursor_motion.link);
     wl_list_remove(&s.cursor_motion_absolute.link);
     wl_list_remove(&s.cursor_button.link);
     wl_list_remove(&s.cursor_axis.link);
     wl_list_remove(&s.cursor_frame.link);
     wl_list_remove(&s.pedido_cursor.link);
+    wl_list_remove(&s.pedido_forma.link);
     wl_list_remove(&s.pedido_selecao.link);
     wl_list_remove(&s.pedido_arrastar.link);
     wl_list_remove(&s.comecar_arrastar.link);
@@ -4287,6 +5295,8 @@ int main(int argc, char **argv) {
     }
     wlr_scene_node_destroy(&s.cena->tree.node);
     wlr_xcursor_manager_destroy(s.cursores);
+    for (int i = 0; i < 8; i++) if (s.sombra_peca[i]) wlr_buffer_drop(s.sombra_peca[i]);
+    if (s.preto) wlr_buffer_drop(s.preto);
     wlr_cursor_destroy(s.cursor);
     wlr_allocator_destroy(s.allocator);
     wlr_renderer_destroy(s.renderer);

@@ -106,22 +106,20 @@ PlasmoidItem {
                 Kirigami.Icon { anchors.fill: parent; anchors.margins: 2; source: "carinaeos-pulsar"; visible: capaMini.status !== Image.Ready }
                 Image { id: capaMini; anchors.fill: parent; source: raiz.capa; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(64, 64) }
             }
-            Row {      // equalizador: mexe enquanto toca
+            Row {
+                id: eqLeve      // equalizador: mexe enquanto toca
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
+                // CarinaeOS leve: 4 passos por segundo (antes eram 60 quadros por segundo)
+                property int passo: 0
+                Timer { running: raiz.tocando; repeat: true; interval: 250; onTriggered: eqLeve.passo = (eqLeve.passo + 1) % 4 }
                 Repeater {
                     model: 3
                     Rectangle {
                         required property int index
                         width: 2.5; radius: 1; color: raiz.ambar
                         anchors.bottom: parent.bottom
-                        height: raiz.tocando ? altura : 4
-                        property real altura: 6
-                        SequentialAnimation on altura {
-                            running: raiz.tocando; loops: Animation.Infinite
-                            NumberAnimation { to: 11 - index * 2; duration: 260 + index * 90; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 4 + index; duration: 300 + index * 70; easing.type: Easing.InOutSine }
-                        }
+                        height: raiz.tocando ? [[10, 5, 8, 4], [6, 10, 4, 8], [8, 4, 10, 6]][index][eqLeve.passo] : 4
                     }
                 }
             }

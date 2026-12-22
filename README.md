@@ -21,6 +21,11 @@ Funciona em Debian 13, Ubuntu 25.10, Fedora, Arch/Manjaro e openSUSE Tumbleweed.
 administrador, instala o que falta, compila e instala. O ambiente que já tem fica onde está: no ecrã de entrada
 passam a existir **CarinaeOS (Gravidade)** (X11) e **CarinaeOS Wayland**.
 
+Em **Debian e Ubuntu** (64 bits) instala também as apps do CarinaeOS, já compiladas e com atualizações pelo apt:
+**Carinae Planilha** (folhas de cálculo, abre e grava .xlsx), **Carinae Dossiê** (texto, .docx) e o navegador
+**Avanti**. Para não as instalar: `CARINAE_SEM_APPS=1 bash instalar.sh`. Nas outras distribuições ficam de fora
+(só existem em .deb).
+
 ## O que há aqui
 
 | Pasta | O que é |

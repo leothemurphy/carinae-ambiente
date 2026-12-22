@@ -101,11 +101,87 @@ Window {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: (rato) => {
+            fundo.atalhoEscolhido = -1
             if (rato.button === Qt.RightButton) menu.open(rato.x, rato.y)
             // Supernova › "Clicar no papel de parede": esconder (ou voltar a mostrar) as janelas
             else if ((Sistema.shell || {}).cliqueMesa === "esconder") Sistema.alternarMesa()
         }
     }
+    // sessão ao vivo (a ISO): "Instalar o CarinaeOS" na área de trabalho do ecrã principal.
+    // Só aparece com ~/.config/carinaeos/ao-vivo a dizer "sim" (escrito pelo carinaeos-ao-vivo, que só corre
+    // da ISO); no sistema instalado nunca aparece.
+    readonly property bool aoVivo: principal && (Sistema.lerTexto(Sistema.casa + "/.config/carinaeos/ao-vivo") || "").trim() === "sim"
+    // os dois atalhos da sessão ao vivo: instalar, e restaurar uma cópia guardada nas Atualizações
+    // os atalhos da sessão ao vivo (Instalar, Restaurar): qual está escolhido e o que está a abrir
+    property int atalhoEscolhido: -1
+    property string atalhoAbrir: ""
+    function abrirAtalho(cmd) {
+        if (fundo.atalhoAbrir === cmd) return;
+        fundo.atalhoAbrir = cmd;
+        Sistema.executar(cmd);
+        esperaAtalho.restart();
+    }
+    Timer { id: esperaAtalho; interval: 6000; onTriggered: fundo.atalhoAbrir = "" }
+    Column {
+        visible: fundo.aoVivo
+        x: 28; y: 72
+        spacing: 14
+        Repeater {
+            model: [
+                // (o que acontece fica em ~/.cache/carinaeos/atalhos.log). Sem "exec": o pkexec do instalador recusa-se
+                // a correr se o processo que o chamou já morreu ("Refusing to render service to dead parents")
+                { nome: "Instalar o CarinaeOS", icone: "carinaeos", cmd: "{ echo \"$(date '+%T') instalar\"; if command -v install-debian; then install-debian; else pkexec calamares; fi; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" },
+                { nome: "Restaurar uma cópia", icone: "carinaeos-restaurar", cmd: "{ echo \"$(date '+%T') restaurar\"; exec carinaeos-restaurar; } >>\"$HOME/.cache/carinaeos/atalhos.log\" 2>&1" }
+            ]
+            delegate: Item {
+                id: atalho
+                required property var modelData
+                required property int index
+                width: 120; height: 128
+                readonly property bool escolhido: fundo.atalhoEscolhido === index
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 14
+                    color: atalho.escolhido ? Qt.rgba(0.49, 0.30, 1, 0.35) : (rato.containsMouse ? Qt.rgba(1, 1, 1, 0.18) : "transparent")
+                    border.width: atalho.escolhido || rato.containsMouse ? 1 : 0
+                    border.color: atalho.escolhido ? Qt.rgba(0.75, 0.65, 1, 0.9) : Qt.rgba(1, 1, 1, 0.35)
+                }
+                C.Icon {
+                    id: icone
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 10; width: 72; height: 72
+                    source: modelData.icone
+                    fallback: "system-software-install"
+                }
+                Text {
+                    anchors.top: icone.bottom; anchors.topMargin: 6
+                    width: parent.width - 8; anchors.horizontalCenter: parent.horizontalCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: modelData.nome
+                    color: "white"; font.pixelSize: 13; font.bold: true
+                    style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.55)
+                }
+                // como um ícone da área de trabalho: um clique escolhe, duplo clique (ou Enter) abre — e só uma
+                // vez: um segundo clique logo a seguir não abre outro instalador por cima do primeiro
+                MouseArea {
+                    id: rato
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: fundo.atalhoEscolhido = atalho.index
+                    onDoubleClicked: fundo.abrirAtalho(atalho.modelData.cmd)
+                }
+                Text {
+                    visible: fundo.atalhoAbrir === atalho.modelData.cmd
+                    anchors.top: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
+                    text: "A abrir…"; color: "white"; font.pixelSize: 12
+                    style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.55)
+                }
+            }
+        }
+    }
+
     C.Menu {
         id: menu
         visualParent: fundo.contentItem

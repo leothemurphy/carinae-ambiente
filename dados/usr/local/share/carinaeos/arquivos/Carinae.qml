@@ -1,7 +1,8 @@
 // CarinaeOS — Documentos, aspeto Carinae (de teste): a janela. Tem um painel (um Documentos inteiro,
 // Painel.qml) ou, com o botão dos dois painéis (F6), dois painéis iguais lado a lado: como dois Documentos
 // abertos na mesma janela, cada um com a sua barra lateral, abas, caminho, menus e atalhos. O painel onde se
-// clicou por último tem a borda violeta e é o dos atalhos. Ao meio: «Copiar →» e «← Copiar».
+// clicou por último tem a borda violeta e é o dos atalhos. Ao meio: «Copiar →», «← Copiar», «Transferir →»,
+// «← Transferir» (o Transferir move de verdade: apaga da origem depois de chegar ao destino).
 // (Feito a partir de ferramentas/documentos-novo/janela.qml pelo fazer-carinae.py.)
 import QtQuick
 import QtQuick.Controls.Basic
@@ -13,7 +14,8 @@ ApplicationWindow {
     readonly property string modoEscolher: arquivos.escolher.modo || ""
     width: modoEscolher ? 1040 : 1220; height: modoEscolher ? 680 : 780
     minimumWidth: 720; minimumHeight: 460
-    visible: true
+    // abre sempre maximizado (pedido do Leo, 05/12/2026); as janelas de Abrir/Guardar das outras apps não
+    visibility: modoEscolher ? Window.Windowed : Window.Maximized
     flags: Qt.Window | Qt.FramelessWindowHint
     color: "transparent"
     font.family: "Inter"
@@ -43,6 +45,39 @@ ApplicationWindow {
         duplo = on;
         lado = on ? "B" : "A";
         console.log("[documentos] dois painéis:", on);
+    }
+
+    // a Entrada abre sempre em dois painéis (estilo FTP): à esquerda a Entrada, à direita uma pasta para onde
+    // arrumar (os Documentos, da primeira vez). Ao sair da Entrada, se foi ela que abriu os dois painéis, volta a
+    // um só; se os dois painéis já estavam abertos antes, ficam.
+    property bool duploPelaEntrada: false
+    onDuploChanged: if (!duplo) duploPelaEntrada = false
+    function pastaDocumentos() {
+        const nav = arquivos.navLeve;
+        for (let i = 0; i < nav.length; i++) if (nav[i].icone === "win:pasta-documentos") return nav[i].caminho;
+        return "";
+    }
+    Connections {
+        target: arquivos
+        function onCaminhoMudou() {
+            if (win.modoEscolher) return;
+            if (arquivos.pagina === "entrada") {
+                if (!win.duplo) {
+                    const novo = !win.b;
+                    win.ligarDuplo(true);
+                    win.duploPelaEntrada = true;
+                    // o lado direito tem de ser uma PASTA (os botões Copiar/Transferir só funcionam para uma pasta):
+                    // da primeira vez os Documentos; se tinha ficado no Início, na Galeria, etc., também
+                    if (win.b && (novo || win.b.pagina !== "")) win.b.entrar(win.pastaDocumentos() || arquivos.casa);
+                    win.lado = "A";
+                } else if (win.b && win.b.pagina !== "") {
+                    win.b.entrar(win.pastaDocumentos() || arquivos.casa);
+                }
+            } else if (win.duploPelaEntrada) {
+                win.ligarDuplo(false);
+                win.duploPelaEntrada = false;
+            }
+        }
     }
 
     // o claro/escuro é o mesmo nos dois painéis
@@ -91,7 +126,10 @@ ApplicationWindow {
         function onAbrirNoOutro(c) { win.ligarDuplo(true); win.b.entrar(c) }
     }
 
-    // ao meio: copiar o que está escolhido de um lado para o outro
+    // ao meio: copiar/transferir o que está escolhido de um lado para o outro.
+    // «Copiar» mantém o original (enviarSelecaoPara(..., false));
+    // «Transferir» move de verdade e só apaga da origem depois de chegar ao destino
+    // (enviarSelecaoPara(..., true) → _colar_fundo(..., true) → shutil.move com barra de progresso).
     Item {
         id: meio
         visible: win.duplo
@@ -99,7 +137,9 @@ ApplicationWindow {
         width: win.duplo ? 52 : 0
         Column {
             anchors.centerIn: parent
-            spacing: 12
+            spacing: 10
+
+            // ===== COPIAR (o que já existia; mantém o original) =====
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Copiar"; font.pixelSize: 11
                    color: win.escuro ? "#98989d" : "#6e6e73" }
             Repeater {
@@ -109,14 +149,58 @@ ApplicationWindow {
                     required property var modelData
                     readonly property var origem: modelData.de === "A" ? arquivos : win.b
                     readonly property var destino: modelData.de === "A" ? win.b : arquivos
-                    readonly property bool pode: !!origem && !!destino && origem.selecao.length > 0 && destino.pagina === ""
+                    // destino: uma pasta, ou a Entrada (o que se envia para a Entrada vai para as Transferências)
+                    readonly property bool pode: !!origem && !!destino && origem.selecao.length > 0
+                                                 && (destino.pagina === "" || destino.pagina === "entrada")
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 38; height: 38; radius: 19
                     color: pode ? (rSeta.pressed ? Qt.darker(Tema.c("#6d4ae0"), 1.2) : Tema.c("#6d4ae0")) : (win.escuro ? "#3a3a3e" : "#c7c7cf")
                     Text { anchors.centerIn: parent; text: parent.modelData.seta; color: "white"; font.pixelSize: 19; font.weight: Font.Bold }
-                    MouseArea { id: rSeta; anchors.fill: parent; hoverEnabled: true; enabled: parent.pode
-                                onClicked: parent.origem.enviarSelecaoPara(parent.destino.caminho, false) }
+                    MouseArea { id: rSeta; anchors.fill: parent; hoverEnabled: true
+                                onClicked: {
+                                    const o = parent.origem, d = parent.destino;
+                                    if (parent.pode) { o.enviarSelecaoPara(d.caminho, false); return }
+                                    // desligado: diz porquê (e fica anotado para se perceber problemas)
+                                    if (o) o.registarDepuracao("botão desligado: origem=" + (o ? o.caminho : "-") + " seleção=" + (o ? o.selecao.length : 0)
+                                                               + " destino=" + (d ? d.caminho : "-") + " página do destino=" + (d ? d.pagina : "-"));
+                                    if (!o || !d) return;
+                                    if (o.selecao.length === 0) o.avisar("Escolha primeiro um ficheiro deste lado");
+                                    else if (d.pagina !== "" && d.pagina !== "entrada") o.avisar("Do outro lado abra uma pasta ou a Entrada (os ficheiros vão para lá)");
+                                } }
                     ToolTip { visible: rSeta.containsMouse; text: parent.modelData.dica; delay: 400 }
+                }
+            }
+
+            // ===== TRANSFERIR (NOVO: move de verdade, apaga da origem) =====
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Transferir"; font.pixelSize: 11
+                   color: win.escuro ? "#98989d" : "#6e6e73" }
+            Repeater {
+                model: [{ seta: "→", de: "A", dica: "Mover o que está escolhido à esquerda para a pasta da direita (sai da esquerda)" },
+                        { seta: "←", de: "B", dica: "Mover o que está escolhido à direita para a pasta da esquerda (sai da direita)" }]
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property var origem: modelData.de === "A" ? arquivos : win.b
+                    readonly property var destino: modelData.de === "A" ? win.b : arquivos
+                    // destino: uma pasta, ou a Entrada (o que se envia para a Entrada vai para as Transferências)
+                    readonly property bool pode: !!origem && !!destino && origem.selecao.length > 0
+                                                 && (destino.pagina === "" || destino.pagina === "entrada")
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 38; height: 38; radius: 19
+                    // verde-água, para não se confundir com o violeta do Copiar
+                    color: pode ? (rSeta2.pressed ? Qt.darker(Tema.c("#2f9e7a"), 1.2) : Tema.c("#2f9e7a")) : (win.escuro ? "#3a3a3e" : "#c7c7cf")
+                    Text { anchors.centerIn: parent; text: parent.modelData.seta; color: "white"; font.pixelSize: 19; font.weight: Font.Bold }
+                    MouseArea { id: rSeta2; anchors.fill: parent; hoverEnabled: true
+                                onClicked: {
+                                    const o = parent.origem, d = parent.destino;
+                                    if (parent.pode) { o.enviarSelecaoPara(d.caminho, true); return }
+                                    // desligado: diz porquê (e fica anotado para se perceber problemas)
+                                    if (o) o.registarDepuracao("botão desligado: origem=" + (o ? o.caminho : "-") + " seleção=" + (o ? o.selecao.length : 0)
+                                                               + " destino=" + (d ? d.caminho : "-") + " página do destino=" + (d ? d.pagina : "-"));
+                                    if (!o || !d) return;
+                                    if (o.selecao.length === 0) o.avisar("Escolha primeiro um ficheiro deste lado");
+                                    else if (d.pagina !== "" && d.pagina !== "entrada") o.avisar("Do outro lado abra uma pasta ou a Entrada (os ficheiros vão para lá)");
+                                } }
+                    ToolTip { visible: rSeta2.containsMouse; text: parent.modelData.dica; delay: 400 }
                 }
             }
         }

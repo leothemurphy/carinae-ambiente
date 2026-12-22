@@ -45,6 +45,16 @@ def main():
             else:
                 shutil.copy2(o, alvo)
             n += 1
+    # as pastas do CarinaeOS (cinza e roxo) por omissão no tema CarinaeOS, mesmo que o PC de referência esteja
+    # com as azuis (Configurações › Aparência › Pastas troca; ver /usr/lib/carinaeos/pastas)
+    novas = os.path.join(DEST, 'usr/share/carinaeos/pastas')
+    places = os.path.join(DEST, 'usr/share/icons/CarinaeOS/scalable/places')
+    if os.path.isdir(novas):
+        os.makedirs(places, exist_ok=True)
+        for nome in sorted(os.listdir(novas)):
+            if nome.endswith('.svg') and not os.path.lexists(os.path.join(places, nome)):
+                shutil.copy2(os.path.join(novas, nome), os.path.join(places, nome))
+                n += 1
     print('dados/: %d ficheiros' % n)
 
 

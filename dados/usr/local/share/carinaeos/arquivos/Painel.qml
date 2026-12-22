@@ -109,7 +109,10 @@ Item {
         return r;
     }
     readonly property bool emItens: janela.arq.pagina === "" || janela.arq.pagina === "galeria" || janela.arq.pagina === "pesquisa"
+                                    || janela.arq.pagina === "entrada"
     property bool lateralVisivel: true
+    property bool verHistorico: false          // Entrada: a lista do que saiu (de onde, para onde, quando)
+    property string abaCofre: "ficheiros"      // Cofre: ficheiros | apps | web
     property bool lateralPedida: false         // num painel apertado a barra lateral só aparece se a pedirem
     onSelecionadoChanged: {
         verFechado = false;
@@ -177,7 +180,7 @@ Item {
     function glifo(m) {
         if (m.cofre) return "cadeado";
         const ic = m.icone || "";
-        const mapa = { "win:inicio": "relogio", "win:galeria": "fotos", "win:pasta-trabalho": "ecra",
+        const mapa = { "win:inicio": "relogio", "win:galeria": "fotos", "win:entrada": "entrada", "win:pasta-trabalho": "ecra",
                        "win:pasta-transferencias": "transferir", "win:pasta-documentos": "documento",
                        "win:pasta-imagens": "imagem", "win:pasta-musica": "musica", "win:pasta-videos": "filme",
                        "win:lixeira": "lixo", "win:computador": "computador", "win:rede": "globo",
@@ -187,6 +190,9 @@ Item {
         return "pasta";
     }
     readonly property bool emPasta: janela.arq.pagina === "" || janela.arq.pagina === "pesquisa" || janela.arq.pagina === "galeria"
+                                    || janela.arq.pagina === "entrada"
+    // a cor da marca «O que mudou?»: novo, alterado ou com outro nome
+    function corMudanca(m) { return m === "novo" ? t.acento : m === "alterado" ? Tema.c("#e0a030") : t.texto3 }
     readonly property var selecionado: janela.arq.selecao.length === 1 ? janela.itensJs[janela.arq.selecao[0]] || null : null
 
     function selecionadoEm(i) { return janela.arq.selecao.indexOf(i) !== -1 }
@@ -683,10 +689,465 @@ Item {
                                        : janela.arq.pagina === "servidor" ? paginaServidor : null
                     }
 
+                    // ===== COFRE ABERTO: visual próprio, tempo aberto, separadores e «Fechar o Cofre» =====
+                    Rectangle {
+                        id: faixaCofre
+                        readonly property var c: janela.arq.cofre || ({})
+                        readonly property bool mostrar: !!c.aqui && janela.modoEscolher === ""
+                        property int minutos: 0
+                        property int faltam: 0          // minutos até fechar sozinho (0 = não fecha sozinho)
+                        function contar() {
+                            minutos = c.desde ? Math.floor((Date.now() / 1000 - c.desde) / 60) : 0
+                            faltam = c.fechaEm ? Math.max(1, Math.ceil((c.fechaEm - Date.now() / 1000) / 60)) : 0
+                        }
+                        onCChanged: contar()
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                        height: mostrar ? colCofre.implicitHeight + 20 : 0
+                        visible: mostrar
+                        color: t.e ? Tema.c("#2a2416") : Tema.c("#fff4d6")
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Tema.c("#d9a521") }
+                        Timer { interval: 20000; repeat: true; triggeredOnStart: true; running: faixaCofre.mostrar
+                                onTriggered: faixaCofre.contar() }
+                        Column {
+                            id: colCofre
+                            x: 16; y: 10; width: parent.width - 32
+                            spacing: 8
+                            Item {
+                                width: parent.width; height: Math.max(tituloCofre.implicitHeight, btFecharCofre.height)
+                                Row {
+                                    id: tituloCofre
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 10
+                                    IcoF { nome: "cadeado"; lado: 22; cor: Tema.c("#d9a521"); anchors.verticalCenter: parent.verticalCenter }
+                                    Column {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        Text { text: "Cofre aberto"; color: t.e ? Tema.c("#f2c14e") : Tema.c("#7a5800")
+                                               font.pixelSize: 15; font.weight: Font.Bold }
+                                        Text { color: t.texto3; font.pixelSize: 12
+                                               text: (faixaCofre.minutos < 1 ? "aberto agora" : "aberto há " + (faixaCofre.minutos < 60
+                                                      ? faixaCofre.minutos + " min" : Math.floor(faixaCofre.minutos / 60) + " h " + (faixaCofre.minutos % 60) + " min"))
+                                                     + ((faixaCofre.c.abertos || 0) > 0 ? "  ·  " + faixaCofre.c.abertos + " em uso" : "")
+                                                     + (faixaCofre.faltam > 0 ? "  ·  fecha sozinho daqui a " + faixaCofre.faltam + " min" : "")
+                                                     + "  ·  o que abrir aqui fecha e volta a trancar ao fechar o Cofre" }
+                                    }
+                                }
+                                Rectangle {
+                                    id: btFecharCofre
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                    width: txtFecharCofre.implicitWidth + 28; height: 34; radius: 17
+                                    color: maFecharCofre.pressed ? Qt.darker(Tema.c("#d9a521"), 1.2) : Tema.c("#d9a521")
+                                    Text { id: txtFecharCofre; anchors.centerIn: parent; text: "Fechar o Cofre"
+                                           color: "#1d1b24"; font.pixelSize: 13; font.weight: Font.Bold }
+                                    MouseArea { id: maFecharCofre; anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                onClicked: janela.arq.fecharCofre() }
+                                }
+                            }
+                            Flow {
+                              width: parent.width; spacing: 18
+                              Row {
+                                spacing: 6
+                                Repeater {
+                                    model: [["ficheiros", "Ficheiros e pastas"], ["apps", "Apps"], ["web", "Páginas web"]]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool sel: janela.abaCofre === modelData[0]
+                                        width: txtAba.implicitWidth + 24; height: 28; radius: 14
+                                        color: sel ? Tema.c("#d9a521") : (maAba.containsMouse ? t.hover : "transparent")
+                                        border.width: sel ? 0 : 1; border.color: t.e ? Tema.c("#5a4a20") : Tema.c("#e8cf8a")
+                                        Text { id: txtAba; anchors.centerIn: parent; text: parent.modelData[1]
+                                               color: parent.sel ? "#1d1b24" : t.texto; font.pixelSize: 12; font.weight: parent.sel ? Font.DemiBold : Font.Normal }
+                                        MouseArea { id: maAba; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                    onClicked: janela.abaCofre = parent.modelData[0] }
+                                    }
+                                }
+                              }
+                              // fechar sozinho: Sim/Não e o tempo (conta desde que o Cofre abriu); bloquear o ecrã ou suspender fecha sempre
+                              Row {
+                                id: linhaSozinho
+                                spacing: 6
+                                readonly property bool sim: !!faixaCofre.c.fecharSozinho
+                                Text { text: "Fechar sozinho"; color: t.texto2; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter
+                                       MouseArea { id: maDicaSozinho; anchors.fill: parent; hoverEnabled: true }
+                                       DicaW { visible: maDicaSozinho.containsMouse
+                                               text: "Conta desde que o Cofre abriu. Bloquear o ecrã ou suspender o computador fecha-o sempre." } }
+                                ChipCofre { texto: "Sim"; sel: linhaSozinho.sim; onClicado: janela.arq.cofreFecharSozinho(true) }
+                                ChipCofre { texto: "Não"; sel: !linhaSozinho.sim; onClicado: janela.arq.cofreFecharSozinho(false) }
+                                Item { width: 6; height: 1 }
+                                Repeater {
+                                    model: [[10, "10 min"], [30, "30 min"], [60, "1 h"]]
+                                    delegate: ChipCofre {
+                                        required property var modelData
+                                        texto: modelData[1]; ativo: linhaSozinho.sim
+                                        sel: linhaSozinho.sim && faixaCofre.c.minutos === modelData[0]
+                                        onClicado: janela.arq.cofreMinutos(modelData[0])
+                                    }
+                                }
+                              }
+                            }
+                        }
+                        Connections { target: janela.arq; function onCaminhoMudou() { if (!(janela.arq.cofre || {}).aqui) janela.abaCofre = "ficheiros" } }
+                    }
+                    // Cofre → Apps (as trancadas no Cadeado) e Páginas web (nome + endereço, bloqueadas no Escudo)
+                    Rectangle {
+                        id: vistaCofre
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.top: faixaCofre.bottom; anchors.bottom: parent.bottom
+                        visible: faixaCofre.mostrar && janela.abaCofre !== "ficheiros"
+                        z: 5; color: t.fundo
+                        readonly property bool apps: janela.abaCofre === "apps"
+                        // ---- adicionar página ----
+                        Rectangle {
+                            id: formWeb
+                            visible: !vistaCofre.apps
+                            x: 16; y: 14; width: parent.width - 32; height: visible ? colForm.implicitHeight + 24 : 0
+                            radius: 10; color: t.e ? Tema.c("#26231c") : Tema.c("#fffaf0")
+                            border.width: 1; border.color: t.e ? Tema.c("#4a3f22") : Tema.c("#ecd9a8")
+                            Column {
+                                id: colForm
+                                x: 12; y: 12; width: parent.width - 24; spacing: 8
+                                Text { text: "Adicionar página ao Cofre"; color: t.texto; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                Text { width: parent.width; wrapMode: Text.WordWrap; color: t.texto3; font.pixelSize: 12
+                                       text: "Fica logo bloqueada no Escudo de DNS para todo o computador e só abre aqui, no Cofre. Para voltar a abrir fora, tire-a do Cofre (pede a senha)." }
+                                Row {
+                                    width: parent.width; spacing: 8
+                                    CampoW { id: campoNomeWeb; width: (parent.width - btAddWeb.width - 16) * 0.35; dica: "Nome (ex.: Banco)" }
+                                    CampoW { id: campoUrlWeb; width: (parent.width - btAddWeb.width - 16) * 0.65; dica: "Endereço (ex.: www.meubanco.pt)"
+                                             onAceite: btAddWeb.adicionar() }
+                                    Rectangle {
+                                        id: btAddWeb
+                                        width: txtAddWeb.implicitWidth + 24; height: 32; radius: 16
+                                        color: campoUrlWeb.text.trim() ? Tema.c("#d9a521") : (t.e ? "#3a3a3e" : "#d7d7dc")
+                                        function adicionar() {
+                                            if (!campoUrlWeb.text.trim()) return;
+                                            janela.arq.cofreWebAdicionar(campoNomeWeb.text, campoUrlWeb.text);
+                                            campoNomeWeb.text = ""; campoUrlWeb.text = "";
+                                        }
+                                        Text { id: txtAddWeb; anchors.centerIn: parent; text: "Adicionar e bloquear"; color: "#1d1b24"
+                                               font.pixelSize: 12; font.weight: Font.DemiBold }
+                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: btAddWeb.adicionar() }
+                                    }
+                                }
+                            }
+                        }
+                        ListView {
+                            id: listaCofre
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: rodapeCofre.top
+                            anchors.top: formWeb.bottom; anchors.margins: 12
+                            clip: true; spacing: 4
+                            model: vistaCofre.visible ? (vistaCofre.apps ? janela.arq.cofreApps : janela.arq.cofreWeb) : []
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                            delegate: Rectangle {
+                                id: lc
+                                required property var modelData
+                                required property int index
+                                width: ListView.view.width; height: 54; radius: 8
+                                color: maLc.containsMouse ? t.hover : "transparent"
+                                MouseArea { id: maLc; anchors.fill: parent; hoverEnabled: true
+                                            onDoubleClicked: vistaCofre.apps ? janela.arq.cofreAbrirApp(lc.modelData.id) : janela.arq.cofreWebAbrir(lc.index) }
+                                Rectangle {
+                                    id: icLc
+                                    x: 10; anchors.verticalCenter: parent.verticalCenter; width: 34; height: 34; radius: 8
+                                    color: t.e ? Tema.c("#33302a") : Tema.c("#f3efe4")
+                                    Image { anchors.centerIn: parent; width: 26; height: 26; sourceSize: Qt.size(52, 52); smooth: true
+                                            visible: vistaCofre.apps && !!lc.modelData.imagem; source: vistaCofre.apps ? (lc.modelData.imagem || "") : "" }
+                                    IcoF { anchors.centerIn: parent; visible: !vistaCofre.apps; nome: "globo"; lado: 20; cor: Tema.c("#d9a521") }
+                                }
+                                Column {
+                                    anchors.left: icLc.right; anchors.leftMargin: 12; anchors.right: botoesLc.left; anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                                    Text { width: parent.width; elide: Text.ElideRight; text: lc.modelData.nome || ""
+                                           color: t.texto; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    Text { width: parent.width; elide: lc.modelData.horarioTexto ? Text.ElideRight : Text.ElideMiddle
+                                           color: lc.modelData.livreAgora ? Tema.c("#3fa86b") : t.texto3; font.pixelSize: 12
+                                           text: vistaCofre.apps ? (lc.modelData.site ? lc.modelData.site : "App trancada: pede senha para abrir")
+                                                 : lc.modelData.horarioTexto
+                                                   ? (lc.modelData.livreAgora ? "Livre agora · " : "Bloqueada agora · ") + lc.modelData.horarioTexto + "   ·   " + lc.modelData.url
+                                                   : lc.modelData.url + (lc.modelData.escudo !== false ? "   ·   bloqueada no Escudo" : "") }
+                                }
+                                Row {
+                                    id: botoesLc
+                                    anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 6
+                                    BotaoTexto { texto: "Abrir no Cofre"
+                                                 onClicado: vistaCofre.apps ? janela.arq.cofreAbrirApp(lc.modelData.id) : janela.arq.cofreWebAbrir(lc.index) }
+                                    BotaoTexto { visible: !vistaCofre.apps; texto: lc.modelData.horarioTexto ? "Horário" : "Horário…"
+                                                 marcado: !!lc.modelData.horarioTexto; onClicado: dlgHorario.abrir(lc.index, lc.modelData) }
+                                    BotaoTexto { visible: !vistaCofre.apps; texto: "Tirar do Cofre"; onClicado: janela.arq.cofreWebTirar(lc.index) }
+                                }
+                            }
+                        }
+                        Text {
+                            anchors.centerIn: listaCofre; visible: listaCofre.count === 0
+                            width: Math.min(parent.width - 60, 440); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                            color: t.texto3; font.pixelSize: 13
+                            text: vistaCofre.apps ? "Ainda não há apps trancadas. Escolha em «Escolher apps trancadas…»."
+                                                  : "Ainda não há páginas no Cofre. Adicione uma em cima."
+                        }
+                        // horário de acesso de uma página: nessas horas abre em qualquer navegador; fora delas, só no Cofre
+                        DialogoW {
+                            id: dlgHorario
+                            property int indice: -1
+                            property string nome: ""
+                            property var dias: [0, 1, 2, 3, 4, 5, 6]
+                            width: 440
+                            function abrir(i, p) {
+                                indice = i; nome = p.nome || ""
+                                campoAbre.text = p.abre || "18:00"; campoFecha.text = p.fecha || "20:00"
+                                dias = (p.dias && p.dias.length) ? p.dias.slice() : [0, 1, 2, 3, 4, 5, 6]
+                                open()
+                            }
+                            function alternar(d) {
+                                var n = dias.slice(), k = n.indexOf(d)
+                                if (k >= 0) n.splice(k, 1); else n.push(d)
+                                dias = n
+                            }
+                            contentItem: Column {
+                                padding: 20; spacing: 14
+                                Text { text: "Horário de acesso — " + dlgHorario.nome; color: t.texto; font.pixelSize: 15; font.weight: Font.DemiBold
+                                       width: 400; elide: Text.ElideRight }
+                                Text { width: 400; wrapMode: Text.WordWrap; color: t.texto3; font.pixelSize: 12
+                                       text: "Nestas horas a página abre em qualquer navegador. Fora delas fica bloqueada no Escudo e só abre aqui, no Cofre." }
+                                Row {
+                                    spacing: 10
+                                    Text { text: "Abre às"; color: t.texto; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+                                    CampoW { id: campoAbre; width: 76; dica: "18:00" }
+                                    Text { text: "fecha às"; color: t.texto; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+                                    CampoW { id: campoFecha; width: 76; dica: "20:00" }
+                                }
+                                Row {
+                                    spacing: 5
+                                    Repeater {
+                                        model: ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+                                        delegate: ChipCofre {
+                                            required property var modelData
+                                            required property int index
+                                            texto: modelData; sel: dlgHorario.dias.indexOf(index) >= 0
+                                            onClicado: dlgHorario.alternar(index)
+                                        }
+                                    }
+                                }
+                                Item {
+                                    width: 400; height: 32
+                                    BotaoW { texto: "Sem horário"; anchors.left: parent.left
+                                             onClicado: { janela.arq.cofreWebHorario(dlgHorario.indice, "", "", []); dlgHorario.close() } }
+                                    Row {
+                                        anchors.right: parent.right; spacing: 8
+                                        BotaoW { texto: "Cancelar"; onClicado: dlgHorario.close() }
+                                        BotaoW { texto: "Guardar"; destaque: true
+                                                 onClicado: { janela.arq.cofreWebHorario(dlgHorario.indice, campoAbre.text, campoFecha.text, dlgHorario.dias); dlgHorario.close() } }
+                                    }
+                                }
+                            }
+                        }
+                        Item {
+                            id: rodapeCofre
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                            height: vistaCofre.apps ? 52 : 0; visible: vistaCofre.apps
+                            Text { anchors.left: parent.left; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                                   width: parent.width - btEscolherApps.width - 48; elide: Text.ElideRight
+                                   color: t.texto3; font.pixelSize: 12
+                                   text: "Abertas daqui, fecham com o Cofre. Por fora (Dock, lançador) pedem a senha e ficam abertas até as fechar." }
+                            BotaoTexto { id: btEscolherApps; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                                         texto: "Escolher apps trancadas…"; onClicado: janela.arq.cofreEscolherApps() }
+                        }
+                    }
+
+                    // «O que mudou?» (numa pasta) e a explicação da Entrada: uma faixa por cima da lista
+                    Rectangle {
+                        id: faixaTempo
+                        readonly property var m: janela.arq.mudancas || ({})
+                        readonly property bool naEntrada: janela.arq.pagina === "entrada"
+                        readonly property bool mostrar: janela.emPasta && janela.modoEscolher === "" && janela.arq.tempoLigado
+                                                        && (naEntrada || (janela.arq.pagina === "" && (m.total || 0) > 0))
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: faixaCofre.bottom
+                        // estreito (janela pequena ou pré-visualização aberta): os botões vão para baixo da lista
+                        readonly property bool apertado: botoesTempo.width + 220 > width
+                        height: !mostrar ? 0 : apertado ? colTempo.implicitHeight + botoesTempo.height + 20
+                                                        : Math.max(colTempo.implicitHeight, botoesTempo.height) + 16
+                        visible: mostrar
+                        color: t.e ? Tema.rgba(0.61, 0.48, 1, 0.10) : Tema.rgba(0.43, 0.29, 0.88, 0.06)
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: t.linha }
+                        Column {
+                            id: colTempo
+                            x: 16; y: 8
+                            width: parent.width - 32          // a lista usa a largura toda; o título deixa lugar aos botões
+                            spacing: 2
+                            Text {
+                                width: faixaTempo.apertado ? parent.width : parent.width - botoesTempo.width - 8; elide: Text.ElideRight
+                                text: faixaTempo.naEntrada
+                                      ? ((janela.arq.dadosPagina.total || 0) > 0
+                                         ? "O que chegou e ainda não arrumou (" + (janela.arq.dadosPagina.fontes || []).map(f => f.nome).join(", ") + ")"
+                                         : "Está tudo arrumado.")
+                                      : (faixaTempo.m.texto || "")
+                                color: t.texto; font.pixelSize: 13; font.weight: Font.DemiBold
+                            }
+                            Text {
+                                width: faixaTempo.apertado ? parent.width : parent.width - botoesTempo.width - 8; elide: Text.ElideRight
+                                visible: faixaTempo.naEntrada
+                                text: "Abra, arraste para uma pasta ou apague como sempre. «Feito» tira daqui sem apagar nada."
+                                color: t.texto3; font.pixelSize: 12
+                            }
+                            // «O que mudou?»: uma linha por ficheiro — nome, de onde/para onde, dia e hora
+                            Flickable {
+                                id: listaMud
+                                readonly property var itens: faixaTempo.naEntrada ? [] : (faixaTempo.m.lista || [])
+                                property bool tudo: false
+                                visible: itens.length > 0
+                                width: parent.width
+                                height: Math.min(contentHeight, tudo ? 260 : 4 * 22)
+                                contentHeight: colMud.implicitHeight
+                                clip: true; boundsBehavior: Flickable.StopAtBounds
+                                interactive: tudo
+                                ScrollBar.vertical: ScrollBar { policy: listaMud.tudo && listaMud.contentHeight > listaMud.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                                Connections { target: janela.arq; function onCaminhoMudou() { listaMud.tudo = false } }
+                                Column {
+                                    id: colMud
+                                    width: listaMud.width - 12
+                                    Repeater {
+                                        model: listaMud.itens
+                                        delegate: Row {
+                                            id: lm
+                                            required property var modelData
+                                            height: 22; spacing: 8
+                                            Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter
+                                                        color: lm.modelData.tipo === "saiu" ? Tema.c("#8a8a94") : janela.corMudanca(lm.modelData.tipo) }
+                                            Text { text: lm.modelData.nome; color: t.texto; font.pixelSize: 12; font.weight: Font.DemiBold
+                                                   elide: Text.ElideMiddle; width: Math.min(implicitWidth, colMud.width * 0.45)
+                                                   anchors.verticalCenter: parent.verticalCenter }
+                                            Text { text: lm.modelData.texto; color: t.texto3; font.pixelSize: 12; elide: Text.ElideRight
+                                                   width: colMud.width - 16 - Math.min(colMud.width * 0.45, 400) - 8
+                                                   anchors.verticalCenter: parent.verticalCenter }
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: !faixaTempo.naEntrada && (faixaTempo.m.lista || []).length > 4
+                                text: listaMud.tudo ? "Mostrar menos" : "Ver todos (" + (faixaTempo.m.lista || []).length + ")"
+                                color: t.acento; font.pixelSize: 12
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: listaMud.tudo = !listaMud.tudo }
+                            }
+                        }
+                        Row {
+                            id: botoesTempo
+                            anchors.right: parent.right; anchors.rightMargin: 10
+                            y: faixaTempo.apertado ? colTempo.y + colTempo.implicitHeight + 6 : 4
+                            spacing: 4
+                            BotaoTexto {
+                                visible: !faixaTempo.naEntrada && ((faixaTempo.m.novos || 0) + (faixaTempo.m.alterados || 0) + (faixaTempo.m.renomeados || 0)) > 0
+                                texto: faixaTempo.m.soMudancas ? "Mostrar tudo" : "Mostrar só estes"
+                                onClicado: janela.arq.mostrarSoMudancas(!faixaTempo.m.soMudancas)
+                            }
+                            BotaoTexto {
+                                visible: !faixaTempo.naEntrada
+                                texto: "Marcar como visto"
+                                onClicado: janela.arq.marcarVisto()
+                            }
+                            BotaoTexto {
+                                visible: faixaTempo.naEntrada && janela.arq.selecao.length > 0
+                                texto: "Feito (" + janela.arq.selecao.length + ")"
+                                onClicado: janela.arq.entradaFeitoSelecao()
+                            }
+                            BotaoTexto {
+                                visible: faixaTempo.naEntrada && (janela.arq.dadosPagina.total || 0) > 0 && !janela.verHistorico
+                                texto: "Tudo feito"
+                                onClicado: janela.arq.entradaTudoFeito()
+                            }
+                            BotaoTexto {
+                                visible: faixaTempo.naEntrada
+                                texto: janela.verHistorico ? "Voltar à Entrada" : "Histórico"
+                                onClicado: janela.verHistorico = !janela.verHistorico
+                            }
+                        }
+                    }
+
+                    // Entrada → Histórico: o que saiu da Entrada, de onde veio, para onde foi, data e hora
+                    Rectangle {
+                        id: historicoEntrada
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.top: faixaTempo.bottom; anchors.bottom: parent.bottom
+                        visible: janela.verHistorico && janela.arq.pagina === "entrada"
+                        z: 5
+                        color: t.fundo
+                        onVisibleChanged: if (!visible && janela.arq.pagina !== "entrada") janela.verHistorico = false
+                        Connections { target: janela.arq; function onCaminhoMudou() { if (janela.arq.pagina !== "entrada") janela.verHistorico = false } }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: listaHist.count === 0
+                            text: "Ainda não saiu nada da Entrada.\nO que transferir, copiar, marcar como feito ou apagar fica registado aqui."
+                            horizontalAlignment: Text.AlignHCenter
+                            color: t.texto3; font.pixelSize: 13
+                        }
+                        ListView {
+                            id: listaHist
+                            anchors.fill: parent; anchors.margins: 8
+                            clip: true
+                            model: historicoEntrada.visible ? janela.arq.entradaHistorico : []
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                            section.property: "data"
+                            section.delegate: Text {
+                                required property string section
+                                width: ListView.view.width; height: 30
+                                leftPadding: 10; verticalAlignment: Text.AlignBottom; bottomPadding: 4
+                                text: section; color: t.texto3; font.pixelSize: 12; font.weight: Font.DemiBold
+                            }
+                            footer: Item {
+                                width: ListView.view.width; height: listaHist.count > 0 ? 44 : 0
+                                BotaoTexto { visible: listaHist.count > 0; anchors.centerIn: parent; texto: "Limpar o histórico"
+                                             onClicado: janela.arq.limparHistoricoEntrada() }
+                            }
+                            delegate: Rectangle {
+                                id: lh
+                                required property var modelData
+                                width: ListView.view.width; height: 48; radius: 8
+                                color: maH.containsMouse && lh.modelData.existe ? t.hover : "transparent"
+                                Text {
+                                    id: horaH
+                                    x: 10; anchors.verticalCenter: parent.verticalCenter; width: 46
+                                    text: lh.modelData.hora; color: t.texto3; font.pixelSize: 12
+                                }
+                                Column {
+                                    anchors.left: horaH.right; anchors.right: acaoH.left; anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 2
+                                    Text { width: parent.width; elide: Text.ElideMiddle; text: lh.modelData.nome
+                                           color: t.texto; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    Text { width: parent.width; elide: Text.ElideMiddle
+                                           text: lh.modelData.para && lh.modelData.para !== lh.modelData.de
+                                                 ? lh.modelData.de + "  →  " + lh.modelData.para : lh.modelData.de
+                                           color: t.texto3; font.pixelSize: 12 }
+                                }
+                                Rectangle {
+                                    id: acaoH
+                                    anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                                    width: txtAcaoH.implicitWidth + 16; height: 22; radius: 11
+                                    color: lh.modelData.acao === "Transferido" ? t.acento
+                                         : lh.modelData.acao === "Copiado" ? Tema.c("#3b82c4")
+                                         : (lh.modelData.acao || "").indexOf("Feito") === 0 ? Tema.c("#2f9e6a") : Tema.c("#8a8a94")
+                                    Text { id: txtAcaoH; anchors.centerIn: parent; text: lh.modelData.acao
+                                           color: "white"; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                }
+                                MouseArea {
+                                    id: maH; anchors.fill: parent; hoverEnabled: true
+                                    cursorShape: lh.modelData.existe ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    // clicar leva ao sítio onde o ficheiro está agora (no outro painel, se houver dois)
+                                    onClicked: {
+                                        if (!lh.modelData.existe) return;
+                                        const c = lh.modelData.caminho, pasta = c.substring(0, c.lastIndexOf("/")) || "/", nome = c.substring(c.lastIndexOf("/") + 1);
+                                        const outro = janela.win && janela.win.duplo && janela.win.b && janela.win.b !== janela.arq ? janela.win.b : janela.arq;
+                                        outro.entrar(pasta); outro.selecionarPorNome(nome);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // a pasta: Ícones / Lista / Colunas / Galeria
                     Item {
                         id: vistaPasta
-                        anchors.fill: parent
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.top: faixaTempo.bottom; anchors.bottom: parent.bottom
                         visible: janela.emPasta
                         focus: true
 
@@ -1379,6 +1840,7 @@ Item {
             "lista": "M4.5 6h.01M4.5 12h.01M4.5 18h.01M8.5 6h11M8.5 12h11M8.5 18h11",
             "colunas": "M3.5 5h17v14h-17zM9.2 5v14M14.8 5v14",
             "galeria": "M3.5 4.5h17v10h-17zM3.5 18.5h3M8.5 18.5h3M13.5 18.5h3M18.5 18.5h2",
+            "entrada": "M4 13.5h4.5l1.5 2.5h4l1.5-2.5H20M4 13.5 6.5 5.5h11l2.5 8v5H4zM12 8v4.5M10 10.5l2 2 2-2",
             "acoes": "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM8.6 12a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0zM12.6 12a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0zM16.6 12a.6.6 0 1 1-1.2 0 .6.6 0 0 1 1.2 0z",
             "etiqueta": "M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3-8.7 8.7zM8.5 8a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z",
             "pesquisa": "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.3 15.3l4.7 4.7",
@@ -1458,6 +1920,23 @@ Item {
             Ico { visible: bt.seta; anchors.verticalCenter: parent.verticalCenter; nome: "setaBaixo"; lado: 11; cor: t.texto2 }
         }
         MouseArea { id: rbt; anchors.fill: parent; hoverEnabled: true; enabled: bt.ativo; onClicked: bt.clicado() }
+    }
+
+    component ChipCofre: Rectangle {
+        id: chip
+        property string texto
+        property bool sel: false
+        property bool ativo: true
+        signal clicado()
+        width: txtChip.implicitWidth + 20; height: 26; radius: 13
+        opacity: ativo ? 1 : 0.4
+        color: sel ? Tema.c("#d9a521") : (maChip.containsMouse && ativo ? t.hover : "transparent")
+        border.width: sel ? 0 : 1; border.color: t.e ? Tema.c("#5a4a20") : Tema.c("#e8cf8a")
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        Text { id: txtChip; anchors.centerIn: parent; text: chip.texto; font.pixelSize: 12
+               color: chip.sel ? "#1d1b24" : t.texto; font.weight: chip.sel ? Font.DemiBold : Font.Normal }
+        MouseArea { id: maChip; anchors.fill: parent; hoverEnabled: true; enabled: chip.ativo
+                    cursorShape: Qt.PointingHandCursor; onClicked: chip.clicado() }
     }
 
     component DicaW: ToolTip {
@@ -1546,7 +2025,7 @@ Item {
         readonly property string corEtq: modelData.etiqueta && modelData.icone ? "#" + modelData.icone.split(":")[1] : ""
         readonly property bool comBarra: !titulo && modelData.uso !== undefined && modelData.uso >= 0
         width: ListView.view.width
-        height: titulo ? (index === 0 ? 28 : 38) : comBarra ? 42 : 32
+        height: titulo ? (index === 0 ? 28 : 38) : comBarra ? 46 : 32
 
         // título da secção: clicar esconde/mostra (a setinha aparece debaixo do rato)
         Item {
@@ -1603,13 +2082,31 @@ Item {
         Text {
             visible: !ln.titulo
             anchors.left: parent.left; anchors.leftMargin: 46
-            anchors.right: parent.right; anchors.rightMargin: 16
+            anchors.right: ln.comBarra && !!ln.modelData.usoCurto ? txtCurto.left : parent.right
+            anchors.rightMargin: ln.comBarra && !!ln.modelData.usoCurto ? 8 : 16
             anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: ln.comBarra ? -6 : 0
+            anchors.verticalCenterOffset: ln.comBarra ? -7 : 0
             text: ln.modelData.nome || ""
             color: ln.modelData.rede && !ln.modelData.ligado ? t.texto3 : t.texto
             font.pixelSize: 13; font.weight: ln.atual ? Font.DemiBold : Font.Normal
             elide: Text.ElideRight
+        }
+        // o Cofre aberto
+        Rectangle {
+            visible: !ln.titulo && !!ln.modelData.cofreAberto
+            anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter
+            width: txtCofreAb.implicitWidth + 12; height: 18; radius: 9
+            color: Tema.c("#d9a521")
+            Text { id: txtCofreAb; anchors.centerIn: parent; text: "aberto"; color: "#1d1b24"; font.pixelSize: 10; font.weight: Font.DemiBold }
+        }
+        // a Entrada: quantos ficheiros estão à espera
+        Rectangle {
+            visible: !ln.titulo && (ln.modelData.contagem || 0) > 0
+            anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(20, txtContagem.implicitWidth + 10); height: 18; radius: 9
+            color: t.acento
+            Text { id: txtContagem; anchors.centerIn: parent; text: (ln.modelData.contagem || 0) > 99 ? "99+" : (ln.modelData.contagem || 0)
+                   color: t.acentoTexto; font.pixelSize: 11; font.weight: Font.DemiBold }
         }
         // as partilhas de rede: um ponto verde (ligada) ou cinzento (desligada)
         Rectangle {
@@ -1619,16 +2116,25 @@ Item {
             width: 7; height: 7; radius: 3.5
             color: ln.modelData.ligado ? t.verde : t.texto3
         }
-        // o espaço do disco (discos, pens, discos juntos e partilhas de rede): uma barrinha por baixo do nome
+        // 16/12: «212 / 480 GB» à direita do nome, como o mosaico do disco
+        Text {
+            id: txtCurto
+            visible: ln.comBarra && !!ln.modelData.usoCurto
+            anchors.right: parent.right; anchors.rightMargin: ln.modelData.rede ? 34 : 20
+            anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: -7
+            text: ln.modelData.usoCurto || ""
+            color: t.texto2; font.pixelSize: 11
+        }
+        // o espaço do disco (discos, pens, discos juntos e partilhas de rede): uma barra por baixo do nome
         Rectangle {
             visible: ln.comBarra
             anchors.left: parent.left; anchors.leftMargin: 46
             anchors.right: parent.right; anchors.rightMargin: 18
-            anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 9
-            height: 4; radius: 2
+            anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 10
+            height: 6; radius: 3
             color: t.e ? Tema.rgba(1, 1, 1, 0.12) : Tema.rgba(0, 0, 0, 0.09)
             Rectangle {
-                height: parent.height; radius: 2
+                height: parent.height; radius: 3
                 width: Math.max(parent.height, parent.width * Math.min(1, ln.modelData.uso || 0))
                 color: (ln.modelData.uso || 0) > 0.9 ? "#e0566b" : t.acento
             }
@@ -1684,6 +2190,12 @@ Item {
                     visible: ld.modelData.trancado
                     anchors.right: icLd.right; anchors.bottom: icLd.bottom; anchors.margins: -3
                     width: 10; height: 10; source: "image://icones/cadeado"
+                }
+                Rectangle {   // «O que mudou?»
+                    visible: !!ld.modelData.mudanca && janela.arq.pagina !== "entrada"
+                    x: 0; anchors.verticalCenter: parent.verticalCenter
+                    width: 5; height: 5; radius: 2.5
+                    color: janela.corMudanca(ld.modelData.mudanca)
                 }
                 Text {
                     id: nomeLd
@@ -1822,6 +2334,12 @@ Item {
                 visible: ci.modelData.trancado
                 anchors.right: parent.right; anchors.bottom: parent.bottom
                 width: parent.width / 3; height: width; source: "image://icones/cadeado"
+            }
+            Rectangle {   // «O que mudou?»: novo, alterado ou com outro nome
+                visible: !!ci.modelData.mudanca && janela.arq.pagina !== "entrada"
+                x: -3; y: -3; width: 12; height: 12; radius: 6
+                color: janela.corMudanca(ci.modelData.mudanca)
+                border.width: 2; border.color: t.fundo
             }
             Rectangle {   // vídeo: o "play" por cima
                 visible: ci.modelData.video && miniatura.visible
@@ -2119,7 +2637,7 @@ Item {
         }
         function abrirPara(i) {
             indice = i;
-            conteudo = "";
+            rapida.conteudo = "";   // (12/12: «conteudo» sozinho é o id de outro elemento)
             if (texto) {
                 const x = new XMLHttpRequest();
                 x.onreadystatechange = function() {
@@ -2955,6 +3473,7 @@ Item {
         SepW {}
         ItemMenuW { text: "Ícones pequenos"; checkable: true; checked: janela.modo === "medios"; onTriggered: janela.arq.definirModo(janela.modo === "medios" ? "icones" : "medios") }
         ItemMenuW { text: "Barra lateral"; checkable: true; checked: janela.lateralVisivel; atalho: "Ctrl+Alt+S"; onTriggered: janela.lateralVisivel = !janela.lateralVisivel }
+        ItemMenuW { text: "Mostrar o que mudou nas pastas e a Entrada"; checkable: true; checked: janela.arq.tempoLigado; onTriggered: janela.arq.ligarTempo(!janela.arq.tempoLigado) }
         SepW {}
         ItemMenuW { text: "Pré-visualização"; checkable: true; checked: janela.painelDetalhes; atalho: "Ctrl+Shift+P"
                     onTriggered: { janela.painelDetalhes = !janela.painelDetalhes; janela.mostrarDetalhesPainel() } }
@@ -2973,6 +3492,7 @@ Item {
             ItemMenuW { text: "Galeria"; checkable: true; checked: janela.vista === "fita"; atalho: "Ctrl+4"; onTriggered: janela.mudarVista("fita") }
             SepW {}
             ItemMenuW { text: "Barra lateral"; checkable: true; checked: janela.lateralVisivel; atalho: "Ctrl+Alt+S"; onTriggered: janela.lateralVisivel = !janela.lateralVisivel }
+            ItemMenuW { text: "Mostrar o que mudou nas pastas e a Entrada"; checkable: true; checked: janela.arq.tempoLigado; onTriggered: janela.arq.ligarTempo(!janela.arq.tempoLigado) }
             ItemMenuW { text: "Pré-visualização"; checkable: true; checked: janela.painelDetalhes; atalho: "Ctrl+Shift+P"
                         onTriggered: { janela.painelDetalhes = !janela.painelDetalhes; janela.mostrarDetalhesPainel() } }
             ItemMenuW { text: "Itens ocultos"; checkable: true; checked: janela.arq.ocultos; atalho: "Ctrl+H"; onTriggered: janela.arq.alternarOcultos() }
@@ -3039,7 +3559,11 @@ Item {
         ItemMenuW { text: "Abrir num novo separador"; ico: "mais"; visible: menuItem.pasta; onTriggered: janela.novoSeparador(menuItem.it.caminho) }
         ItemMenuW { text: "Abrir no outro painel"; visible: menuItem.pasta && janela.modoEscolher === ""; onTriggered: janela.abrirNoOutro(menuItem.it.caminho) }
         ItemMenuW { text: "Abrir com…"; ico: "partilhar"; visible: !menuItem.pasta; onTriggered: abrirCom.abrirPara(menuItem.indice) }
-        ItemMenuW { text: "Abrir a localização do ficheiro"; ico: "pasta"; visible: janela.arq.pagina === "pesquisa" || janela.arq.pagina === "galeria"
+        ItemMenuW { text: "Entregar por QR (telemóvel)…"; ico: "partilhar"; visible: !menuItem.pasta && !janela.arq.naLixeira && !!entrega
+                    onTriggered: entregaQr.abrir(janela.arq.ficheirosSelecionados()) }
+        ItemMenuW { text: "Feito: tirar da Entrada (não apaga)"; ico: "abrir"; visible: janela.arq.pagina === "entrada"
+                    onTriggered: janela.arq.entradaFeitoSelecao() }
+        ItemMenuW { text: "Abrir a localização do ficheiro"; ico: "pasta"; visible: janela.arq.pagina === "pesquisa" || janela.arq.pagina === "galeria" || janela.arq.pagina === "entrada"
                     onTriggered: { const c = menuItem.it.caminho; janela.arq.entrar(c.substring(0, c.lastIndexOf("/")) || "/"); janela.arq.selecionarPorNome(c.substring(c.lastIndexOf("/") + 1)) } }
         SepW {}
         ItemMenuW { text: "Compactar para arquivo ZIP"; ico: "zip"; visible: janela.arq.pagina === ""; onTriggered: janela.arq.comprimir() }
@@ -3172,6 +3696,14 @@ Item {
                             NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: 160; easing.type: Easing.OutCubic } }
     }
     component BotaoW: Rectangle {
+        // 17/12: o Enter carrega no botão principal, mas só dentro de uma janelinha de confirmação
+        property bool semEnter: false
+        function naJanelinha() {
+            for (let p = parent; p; p = p.parent) if (String(p).indexOf("QQuickPopupItem") === 0) return true;
+            return false;
+        }
+        Shortcut { sequences: ["Return", "Enter"]; autoRepeat: false
+                   enabled: bw.visible && bw.enabled && bw.ativo && !bw.semEnter && bw.destaque && bw.naJanelinha() && !(bw.Window.activeFocusItem && bw.Window.activeFocusItem.echoMode !== undefined); onActivated: bw.clicado() }
         id: bw
         property string texto
         property bool destaque: false
@@ -3203,6 +3735,7 @@ Item {
         function focar() { tiw.forceActiveFocus(); tiw.selectAll() }
         TextInput {
             id: tiw
+            activeFocusOnTab: true          // 17/12: o Tab passa de campo em campo
             anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
             verticalAlignment: TextInput.AlignVCenter
             echoMode: cw.senha ? TextInput.Password : TextInput.Normal
@@ -3455,6 +3988,95 @@ Item {
                     BotaoW { Layout.fillWidth: true; texto: "OK"; destaque: true; ativo: abrirCom.apps.length > 0
                              onClicado: { janela.arq.abrirCom(abrirCom.indice, abrirCom.apps[abrirCom.escolhida].id, sempre.marcada); abrirCom.close() } }
                     BotaoW { Layout.fillWidth: true; texto: "Cancelar"; onClicado: abrirCom.close() }
+                }
+            }
+        }
+    }
+
+    // entregar por QR: o telemóvel (na mesma rede) aponta a câmara e descarrega daqui (entregar.py)
+    DialogoW {
+        id: entregaQr
+        width: 420
+        function abrir(lista) { if (!entrega) return; entrega.entregar(lista); open() }
+        onClosed: if (entrega) entrega.parar()
+        contentItem: ColumnLayout {
+            spacing: 10
+            Item { Layout.preferredHeight: 6 }
+            Text { Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.fillWidth: true; wrapMode: Text.Wrap
+                   text: "Entregar por QR"; color: t.texto; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Text { Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.fillWidth: true; wrapMode: Text.Wrap
+                   visible: !!entrega && entrega.ativo
+                   text: entrega && entrega.qr.length ? "Aponte a câmara do telemóvel para o código (o telemóvel tem de estar na mesma rede Wi-Fi)."
+                                                      : "Escreva este endereço no navegador do telemóvel (na mesma rede Wi-Fi):"
+                   color: t.texto3; font.pixelSize: 12 }
+            // o código: sempre preto sobre branco, com margem, para qualquer câmara o ler
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                visible: !!entrega && entrega.ativo && entrega.qr.length > 0
+                Layout.preferredWidth: 248; Layout.preferredHeight: 248; radius: 10; color: "#ffffff"
+                Canvas {
+                    id: telaQr
+                    anchors.centerIn: parent; width: 200; height: 200
+                    readonly property var m: entrega ? entrega.qr : []
+                    onMChanged: requestPaint()
+                    onPaint: {
+                        const c = getContext("2d");
+                        c.reset();
+                        c.fillStyle = "#ffffff"; c.fillRect(0, 0, width, height);
+                        const n = m.length;
+                        if (!n) return;
+                        const p = Math.floor(width / n), o = Math.floor((width - p * n) / 2);
+                        c.fillStyle = "#000000";
+                        for (let y = 0; y < n; ++y)
+                            for (let x = 0; x < n; ++x)
+                                if (m[y][x] === "1") c.fillRect(o + x * p, o + y * p, p, p);
+                    }
+                }
+            }
+            TextEdit {
+                id: urlQr
+                Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.fillWidth: true
+                visible: !!entrega && entrega.ativo
+                readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere
+                horizontalAlignment: TextEdit.AlignHCenter
+                text: entrega ? entrega.url : ""
+                color: entrega && entrega.qr.length ? t.texto3 : t.texto
+                font.pixelSize: entrega && entrega.qr.length ? 11 : 15
+            }
+            Repeater {
+                model: entrega ? entrega.ficheiros : []
+                delegate: Item {
+                    required property var modelData
+                    Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.fillWidth: true; Layout.preferredHeight: 34
+                    Text { anchors.left: parent.left; anchors.right: estadoF.left; anchors.rightMargin: 8; y: 2
+                           text: modelData.nome; elide: Text.ElideMiddle; color: t.texto; font.pixelSize: 13 }
+                    Text { id: estadoF; anchors.right: parent.right; y: 2
+                           text: modelData.entregue ? "✓ entregue" : modelData.tamanho
+                           color: modelData.entregue ? t.acento : t.texto3; font.pixelSize: 12 }
+                    Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: 6
+                                height: 3; radius: 1.5; color: t.linha
+                                Rectangle { height: parent.height; radius: 1.5; color: t.acento
+                                            width: parent.width * Math.min(1, modelData.progresso) } }
+                }
+            }
+            Text { Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.fillWidth: true; wrapMode: Text.Wrap
+                   text: entrega ? entrega.estado : ""
+                   color: entrega && entrega.erro !== "" ? Tema.c("#e5534b") : t.texto; font.pixelSize: 14; font.weight: Font.DemiBold }
+            Text { Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.fillWidth: true; wrapMode: Text.Wrap
+                   visible: !!entrega && entrega.ativo
+                   text: "O endereço deixa de funcionar em " + Math.floor((entrega ? entrega.restante : 0) / 60) + ":"
+                         + ("0" + ((entrega ? entrega.restante : 0) % 60)).slice(-2) + " ou ao fechar esta janela."
+                   color: t.texto3; font.pixelSize: 11 }
+            Rectangle {
+                Layout.fillWidth: true; Layout.preferredHeight: 72; Layout.topMargin: 6
+                color: t.e ? Tema.c("#1b1b1b") : Tema.c("#ebebeb")
+                bottomLeftRadius: 8; bottomRightRadius: 8
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24
+                    spacing: 8
+                    BotaoW { Layout.fillWidth: true; texto: "Copiar o endereço"; ativo: !!entrega && entrega.ativo
+                             onClicado: { urlQr.selectAll(); urlQr.copy(); urlQr.deselect() } }
+                    BotaoW { Layout.fillWidth: true; texto: "Fechar"; destaque: true; onClicado: entregaQr.close() }
                 }
             }
         }
