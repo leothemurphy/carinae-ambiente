@@ -99,6 +99,10 @@ compilar_gravidade() {
     "$scanner" server-header "$protos/stable/xdg-shell/xdg-shell.xml" xdg-shell-protocol.h || return 1
     "$scanner" server-header "$protos/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml" xdg-decoration-unstable-v1-protocol.h || return 1
     "$scanner" server-header "$protos/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml" idle-inhibit-unstable-v1-protocol.h || return 1
+    # os cabeçalhos que a wlroots 0.19 pede e não instala (cursor pelo nome; captura do ecrã pelo protocolo novo)
+    "$scanner" server-header "$protos/staging/cursor-shape/cursor-shape-v1.xml" cursor-shape-v1-protocol.h || return 1
+    "$scanner" server-header "$protos/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml" ext-image-copy-capture-v1-protocol.h || return 1
+    "$scanner" server-header "$protos/staging/ext-image-capture-source/ext-image-capture-source-v1.xml" ext-image-capture-source-v1-protocol.h || return 1
     local p
     for p in shell lock screenshot power output; do
         "$scanner" server-header "$AQUI/protocolos/carinae-$p-v1.xml" carinae-$p-v1-protocol.h || return 1

@@ -43,7 +43,7 @@ jobs:
                 [ -x /usr/local/bin/$b ] && echo "  ok  $b" || { echo "  FALTA  $b"; falta=1; }
               done
             else
-              echo "  AVISO: sem a sessão Wayland nesta distribuição"
+              echo "  FALTA  a sessão Wayland (em todas estas distribuições ela compila: ver o registo acima)"; falta=1
             fi
             for b in $(find /usr/local/bin -type f); do
               head -c4 $b | grep -q ELF || continue
